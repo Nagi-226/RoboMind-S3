@@ -38,6 +38,7 @@
 #include "audio_io.h"
 #include "system_monitor.h"
 #include "ppm_producer.h"
+#include "tcp_probe.h"
 
 static const char* TAG = "robo_main";
 
@@ -289,6 +290,15 @@ extern "C" void app_main(void)
      *   ③ 失败干净：xTaskCreate 返回 pdFAIL，不崩，打一行就定性
      * 默认开关为 n，本块不参与编译路径的行为（只包住调用点，不包住源文件）。 */
     ppm_producer_start();
+#endif
+
+#if CONFIG_ROBOMIND_TCP_PROBE
+    /*
+     * 技术验证探针（**非产品功能**，见 main/tcp_probe.cpp 头部说明）。
+     * 放在同一插入点：此刻 largest 只剩 7,680 B，正是要验证的最坏条件。
+     * 验证完删除本块与 main/tcp_probe.*。
+     */
+    tcp_probe_start();
 #endif
 
     {
