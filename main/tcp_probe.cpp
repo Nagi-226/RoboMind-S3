@@ -48,7 +48,7 @@ constexpr int         kPort     = CONFIG_ROBOMIND_TCP_PROBE_PORT;
 constexpr const char *kHost     = CONFIG_ROBOMIND_TCP_PROBE_HOST;
 constexpr UBaseType_t kPriority = 3;      /* 低优先级，不抢摄像头/LVGL */
 constexpr int         kSendPeriodMs = 1000;
-constexpr int         kReconnDelayMs = 2000;  /* 断连后重试间隔 */
+constexpr int         kReconnDelayMs = 5000;  /* 断连后重试间隔：>=5s 避开 TIME_WAIT 污染内存数据 */
 constexpr int         kSockTimeoutS  = 2;     /* connect/send 超时，避免永久阻塞 */
 
 int64_t now_ms()
@@ -73,6 +73,7 @@ void probe_task(void *)
 {
     char     tx[64];
     uint32_t seq = 0;
+    unsigned conn_idx = 0;   /* 第几次成功建连（泄漏测试用） */
     bool     was_connected = false;
     unsigned hwm_reported = 0;
 
@@ -137,9 +138,20 @@ void probe_task(void *)
         }
 
         was_connected = true;
+        ++conn_idx;
+
+        /*
+         * 泄漏测试采样点（架构师判据）：**连上后稳定 2 s 再采**，
+         * 不在 connect 返回瞬间采 —— 那时 socket 结构可能还没完全建立。
+         */
         const unsigned hwm = static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr));
-        std::printf("%s connected in %lld ms  stack_hwm=%uB free\n", TAG_FMT,
-                    static_cast<long long>(t1 - t0), hwm);
+        const int64_t connect_ms = t1 - t0;
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        std::printf("%s reconn#%u connect=%lldms free_internal=%u largest=%u hwm=%u\n",
+                    TAG_FMT, static_cast<unsigned>(conn_idx),
+                    static_cast<long long>(connect_ms),
+                    static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                    largest_internal(), hwm);
         std::fflush(stdout);
 
         for (;;) {
