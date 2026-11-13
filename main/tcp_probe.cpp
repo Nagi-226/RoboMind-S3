@@ -202,7 +202,7 @@ void tcp_probe_start(void)
     }
 
     /* ② 建真实探针任务（取 4096：扫描里通常能过，且留出余量测峰值） */
-    constexpr unsigned kRealStack = 2560;   /* 实测 4096 栈下峰值 1916 B，故降到 2560 复测 */
+    constexpr unsigned kRealStack = 4096;   /* 决定性判据：producer 已运行的稳态下 4096 能否建成 */
     const unsigned before = largest_internal();
     const size_t free_before_int = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     const size_t free_before_ps  = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
