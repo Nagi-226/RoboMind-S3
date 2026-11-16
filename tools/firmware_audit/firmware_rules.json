@@ -1,0 +1,116 @@
+{
+  "_comment": "RoboMind-S3 固件安全基线规则。声明式：引擎不硬编码任何项目知识。字段形状借鉴 LightShield 的 vuln_rules.json（rule_id / name / match_type / severity / description / remediation），但类型参数统一收进 params，不散在顶层。",
+  "schema_version": 1,
+  "rules": [
+    {
+      "rule_id": "FW-001",
+      "name": "Flash 加密未启用",
+      "severity": "high",
+      "match_type": "kconfig_key_absent",
+      "params": {
+        "file": "sdkconfig",
+        "key": "CONFIG_SECURE_FLASH_ENC_ENABLED"
+      },
+      "description": "sdkconfig 中不存在 CONFIG_SECURE_FLASH_ENC_ENABLED，说明 flash 加密没有开启。此时固件以明文存放在 flash 中，物理接触（或读取整片 flash）即可提取全部代码与内嵌凭据。",
+      "remediation": "在 menuconfig 中启用 Component config → ESP System Settings → Enable flash encryption on boot（或 CONFIG_SECURE_FLASH_ENC_ENABLED=y）。注意：首次加密不可逆，先用开发板验证启动链路，再规划发布时的加密流程与密钥管理。"
+    },
+    {
+      "rule_id": "FW-002",
+      "name": "Secure Boot 未启用",
+      "severity": "high",
+      "match_type": "kconfig_key_absent",
+      "params": {
+        "file": "sdkconfig",
+        "key": "CONFIG_SECURE_BOOT"
+      },
+      "description": "sdkconfig 中不存在 CONFIG_SECURE_BOOT。既有的 CONFIG_SECURE_BOOT_V2_RSA_SUPPORTED / V2_PREFERRED 只是**能力位**（芯片/框架是否支持 v2 签名方案），不代表启用；没有 CONFIG_SECURE_BOOT 时引导链不校验签名，可刷入任意固件。",
+      "remediation": "启用 Secure Boot v2（CONFIG_SECURE_BOOT=y）并完成密钥生成、签名与 eFuse 烧写流程。启用前务必确认：签名私钥的离线保管方式、eFuse 不可逆的风险、以及 OTA 包必须同样签名。"
+    },
+    {
+      "rule_id": "FW-003",
+      "name": "sdkconfig.defaults 中凭据仍为占位符",
+      "severity": "high",
+      "match_type": "kconfig_value_is_placeholder",
+      "params": {
+        "file": "sdkconfig.defaults",
+        "keys": [
+          "CONFIG_ROBOMIND_WIFI_SSID",
+          "CONFIG_ROBOMIND_WIFI_PASSWORD",
+          "CONFIG_ROBOMIND_AI_API_KEY"
+        ],
+        "placeholder_prefixes": [
+          "your",
+          "changeme",
+          "xxx",
+          "placeholder"
+        ],
+        "apply": {
+          "file": "sdkconfig.defaults",
+          "normalized_values": {
+            "CONFIG_ROBOMIND_WIFI_SSID": "YOUR_WIFI_SSID",
+            "CONFIG_ROBOMIND_WIFI_PASSWORD": "YOUR_WIFI_PASSWORD",
+            "CONFIG_ROBOMIND_AI_API_KEY": "YOUR_AI_API_KEY"
+          }
+        }
+      },
+      "description": "已入库的 sdkconfig.defaults 里凭据项仍是占位符。这不只是「没配」：占位符会被编进固件，运行时用它去连网络/调 API 会静默失败，看起来像「设备坏了」而不是「没配凭据」。另外若有人把真实值直接写进 defaults，凭据就会随仓库泄露。",
+      "remediation": "保持 defaults 里永远是占位符（本工具的 --apply 会把它规范化为 YOUR_* 形式），真实值只写进本地 sdkconfig（已被 .gitignore 忽略）。首次配网应走配网流程或本地写入，而不是改 defaults。"
+    },
+    {
+      "rule_id": "FW-004",
+      "name": "固件二进制中包含明文凭据",
+      "severity": "high",
+      "match_type": "kconfig_secret_in_binary",
+      "params": {
+        "kconfig_file": "sdkconfig",
+        "binary_glob": "build/*.bin",
+        "keys": [
+          "CONFIG_ROBOMIND_WIFI_SSID",
+          "CONFIG_ROBOMIND_WIFI_PASSWORD",
+          "CONFIG_ROBOMIND_AI_API_ENDPOINT",
+          "CONFIG_ROBOMIND_AI_API_KEY"
+        ],
+        "min_length": 4
+      },
+      "description": "把本地 sdkconfig 中的凭据值（去掉 Kconfig 的引号后）在构建产物的 .bin 里逐字节搜索，命中说明凭据以明文形式烧进了设备。由于 CONFIG_* 字符串常量位于 .rodata，任何拿到固件镜像或 flash dump 的人都能直接 strings 出来。",
+      "remediation": "短期：不要把凭据编译进固件，改用运行期从 NVS 读取（首次通过配网/串口写入）。长期：配合 FW-001 flash 加密与 FW-002 secure boot，让镜像无法被读出。注意 build/*.bin 一旦分发出去就应视为已泄露，需要轮换该凭据。"
+    },
+    {
+      "rule_id": "FW-005",
+      "name": "分区表 Flags 列全空（无加密标记）",
+      "severity": "high",
+      "match_type": "csv_column_all_empty",
+      "params": {
+        "file": "partitions.csv",
+        "column": "Flags",
+        "min_rows": 1
+      },
+      "description": "partitions.csv 的 Flags 列全部为空，没有任何分区标记为 encrypted。即使将来启用 flash 加密，缺少 encrypted 标记的分区（尤其是 nvs 与 nvs_key）也不会被加密，凭据仍以明文留在 flash 里。",
+      "remediation": "对需要保护的分区在 Flags 列加 encrypted（例如 nvs 与 nvs_key）。注意：给 nvs 加加密标记前要确认已有数据可迁移；nvs_key 分区本身存放加密密钥，必须纳入加密规划。"
+    },
+    {
+      "rule_id": "FW-006",
+      "name": "sdkconfig 被 git 追踪（不应发生）",
+      "severity": "high",
+      "match_type": "file_tracked_by_git",
+      "params": {
+        "path": "sdkconfig",
+        "expect_tracked": false
+      },
+      "description": "sdkconfig 含本机真实凭据（WiFi SSID/密码、API Key），绝对不应入库。它目前被 .gitignore 忽略、未被追踪，本规则作为**回归护栏**：一旦有人 git add -f 或改坏 .gitignore，就会变红。",
+      "remediation": "保持 sdkconfig 不被追踪。若已误提交：git rm --cached sdkconfig，并把它加入 .gitignore；同时轮换已泄露的凭据（提交历史里已存在，清理工作区不够）。"
+    },
+    {
+      "rule_id": "FW-007",
+      "name": "sdkconfig 未被 .gitignore 覆盖（应被覆盖）",
+      "severity": "medium",
+      "match_type": "file_tracked_by_git",
+      "params": {
+        "path": "sdkconfig",
+        "expect_ignored": true
+      },
+      "description": ".gitignore 没有覆盖 sdkconfig。这会让 sdkconfig 在下一次 git add -A 时被顺手提交，属于 FW-006 的前置条件失效。定为 medium：它本身不泄露，但会放大泄露概率。",
+      "remediation": "在 .gitignore 中加入 sdkconfig（以及 sdkconfig.old）。"
+    }
+  ]
+}
