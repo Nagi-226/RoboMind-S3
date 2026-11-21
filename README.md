@@ -1,348 +1,171 @@
-<p align="center">
-  <h1 align="center">🤖 RoboMind-S3</h1>
-  <p align="center">
-    <strong>开源 · 可编程 · 可扩展的 AI 机器人平台</strong>
-    <br>
-    基于正点原子 ESP32-S3 + 2.4" LCD + OV5640 摄像头
-  </p>
-</p>
+# RoboMind-S3
 
-<p align="center">
-  <a href="https://github.com/Nagi-226/RoboMind-S3/blob/master/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
-  <a href="docs/version_roadmap.md"><img src="https://img.shields.io/badge/version-v0.0.9-orange" alt="Version"></a>
-  <a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/"><img src="https://img.shields.io/badge/ESP--IDF-v5.2%2B-green" alt="ESP-IDF"></a>
-  <a href=".github/workflows/pr-checks.yml"><img src="https://img.shields.io/badge/CI-5%20checks%20passing-brightgreen" alt="CI"></a>
-  <img src="https://img.shields.io/badge/language-C%2B%2B17-00599C" alt="C++17">
-  <img src="https://img.shields.io/badge/platform-ESP32--S3-E7352C" alt="ESP32-S3">
-</p>
+**ESP32-S3 上的项目显示终端与 PPM 感知节点。** 当前固件使用 LVGL 五页界面，通过 VVOS 与 PC 双向通信，在小屏展示项目状态和 LanChat 下发的文字消息。
 
----
+这是个人独立项目：在 MCU 上验证感知、互通、资源预算和运行状态的可行边界。当前板端交互以显示和收件箱为主。
 
-## 💡 这是什么？
+> 当前状态：2026-11-21。中文终端初版已应用到 COM3 实板，功能提交为 `7ad1629`。完整构建、烧录校验、中文下行和页面控制通过；触摸交互和屏幕光学目检仍待完成。
 
-**正点原子「小智AI」套件**出厂自带 AI 助手固件——它能对话，但它是封闭的：绑定单一云服务、闭源不可改、功能固定。
+## 当前能力
 
-**RoboMind-S3 把封闭的成品玩具，变成开源的、可编程的、可扩展的 AI 机器人平台。**
-
-| | 出厂固件（推测） | RoboMind-S3 |
-|---|---|---|
-| 🔓 模型 | 绑定单一云服务 | **模型自由** — OpenAI / Claude / Ollama 任意切换 |
-| 📝 代码 | 闭源不可改 | **全栈开源** — MIT 许可，每一行代码你都能改 |
-| 🧩 硬件 | 出厂功能固定 | **硬件可编程** — 摄像头 / TF 卡 / GPIO 传感器任意扩展 |
-| 🚗 集成 | 孤立桌面玩具 | **系统可集成** — 预留车载桥接 / ROS2 / MQTT 接口 |
-| 📚 教育 | 黑盒运行 | **教育可读** — 架构清晰、文档齐全、适合学习 |
-
----
-
-## 🎯 目标硬件
-
-| 组件 | 型号 | 驱动状态 |
-|------|------|---------|
-| 主控 | ESP32-S3 (双核 240MHz, 16MB Flash, 8MB Octal PSRAM) | ✅ 已适配 |
-| 显示屏 | 2.4" TFT LCD (SPI, ILI9341 / ST7789 / GC9A01 / ST7796) | ✅ 4 款驱动就绪 |
-| 触摸屏 | XPT2046 (电阻) / FT6x06 (电容) | ✅ 双协议实现 |
-| 摄像头 | OV5640 (5MP, DVP 并口) | ✅ SCCB 骨架就绪 |
-| 存储 | TF 卡槽 (MicroSD, SPI / SDMMC) | ✅ 完整驱动就绪 |
-| 音频输入 | MEMS 麦克风 (I2S, INMP441) | ✅ I2S RX 实现 |
-| 音频输出 | I2S 功放 (MAX98357) | ✅ I2S TX 实现 |
-| 连接 | USB-C (烧录/调试/串口) | ✅ 标准 ESP-IDF |
-
----
-
-## 🏗️ 架构
-
-```
-┌──────────────────────────────────────────────────────────┐
-│              正点原子 ESP32-S3 小智AI 套件                  │
-│                                                           │
-│  Core 0 (UI)              Core 1 (Network + AI + I/O)    │
-│  ┌─────────────┐          ┌──────────────────────┐       │
-│  │ chat_ui     │          │ wifi_manager          │       │
-│  │ (LVGL v8)   │◄────────►│ (STA + auto-reconnect)│       │
-│  │             │          │                       │       │
-│  │ display     │          │ chat_engine           │       │
-│  │ _driver     │          │ (HTTP/SSE → LLM)      │       │
-│  │ (SPI LCD +  │          │                       │       │
-│  │  Touch)     │          │ audio_io              │       │
-│  │             │          │ (I2S mic + speaker)   │       │
-│  │ camera      │          │                       │       │
-│  │ _driver     │          │ system_monitor        │       │
-│  │ (OV5640)    │          │ (health + RSSI)       │       │
-│  │             │          │                       │       │
-│  │ sd_card     │          │                       │       │
-│  │ (TF/FAT)    │          │                       │       │
-│  └─────────────┘          └──────────────────────┘       │
-│         ▲                           │                     │
-│   2.4" TFT LCD              WiFi → Cloud LLM              │
-│   OV5640 Camera              (OpenAI / Claude / Ollama)   │
-│   TF Card (photos/logs)                                   │
-└──────────────────────────────────────────────────────────┘
-```
-
-### 启动流程
-
-```
-app_main()
-├── nvs_flash_init()                    # NVS 存储
-├── WifiManager::Connect()              # WiFi STA 连接
-├── DisplayDriver::Initialize()         # SPI LCD + LVGL + Touch
-├── ChatUI::Initialize()                # LVGL 界面构建
-├── ChatEngine::Initialize()            # API endpoint/key/model
-├── [CameraDriver::Initialize()]        # 按需: OV5640 I2C
-├── [SdCard::Mount()]                   # 按需: TF 卡挂载
-├── [AudioIO::Initialize()]             # 按需: I2S 音频
-├── ui->ShowSplashScreen("RoboMind-S3") # 启动画面
-└── DisplayDriver::RunLvglLoop()        # 主循环 (5ms tick)
-```
-
----
-
-## ⚡ 功能矩阵
-
-| 功能 | 状态 | 说明 |
-|------|------|------|
-| WiFi 连接 + 自动重连 | ✅ | STA 模式，事件驱动，Kconfig 可配（**已真机连通**） |
-| LVGL 聊天 UI (对话气泡) | ✅ | 自适应气泡 + 滚动 + 状态栏 |
-| AI 流式对话 (SSE) | ⚠️ | 代码完整，但 **API Key 仍是占位符** → 实测 HTTP 401 |
-| OV5640 摄像头驱动 | ✅ | **已真机验证**，帧统计在跑（`[cam] normal f0 len=76800`） |
-| **PPM 感知集成** | ✅ | 摄像头 → 感知决策，**400 帧 `ok=400 run_fail=0`** |
-| **TCP 数据上报** | ✅ | 11 字段 wire 帧，**538 帧端到端 `Decode` 全过** |
-| TF 卡文件系统 | ⏭️ | 代码完整，但 **SPI 引脚与 LCD 冲突**，运行时跳过挂载 |
-| I2S 音频输入/输出 | ✅ | 16kHz/16-bit/mono RX+TX |
-| 触摸屏 | ⚠️ | **驱动代码存在**（`display_driver.cpp:105-127`，XPT2046，Kconfig 已启用 `TOUCH_ENABLE=y`），但**功能未实测验证** |
-| 系统健康监控 | ✅ | Heap / WiFi RSSI / 模块状态 |
-| 本地命令 | ✅ | `#status` `#photo` `#voice` `#help` `#clear` |
-| CI/CD 流水线 | ✅ | clang-format + cppcheck + Kconfig + MD + Guardrail |
-| 触摸校准 | ⏳ | 等板子到货 |
-| 首次端到端 AI 对话 | 🎯 | v0.1.8 里程碑 |
-| JPEG 拍照 | ⏳ | v0.2.2 |
-| #photo 命令集成 | 🎯 | v0.2.4 里程碑 |
-| 语音对话 (ASR+TTS) | ⏳ | Phase 3 |
-| 视觉多模态 (拍照→LLM) | ⏳ | Phase 4 |
-
----
-
-## 🖥️ 配套 PC 端控制台
-
-板子的感知数据除了本地小屏显示，还可以**经 WiFi 推给 PC 端的 Qt 应用**：
-
-**[RoboMind-Console](https://github.com/Nagi-226/RoboMind_Console)** — 接收 11 字段 wire 帧并实时显示 PPM 状态
-
-### 数据流
-
-```
-RoboMind-S3（ESP32-S3）                        RoboMind-Console（PC）
-┌──────────────────────────┐                  ┌────────────────────────┐
-│ 摄像头                    │                  │  QTcpServer :9000      │
-│   ↓                      │                  │        ↓               │
-│ ppm_producer             │                  │  frame_stream          │
-│   ↓ ppm_run() ~105ms/帧  │                  │  （流式切帧，处理半包）  │
-│ ppm_semantics_t          │                  │        ↓               │
-│   ↓                      │                  │  MessageCodec::Decode  │
-│ wire_codec               │   TCP 9000       │        ↓               │
-│ 11 字段文本信封 ──────────┼─────────────────►│  PpmPanel 实时显示      │
-│ [u32 BE 长度] + 文本      │                  │                        │
-└──────────────────────────┘                  └────────────────────────┘
-```
-
-### 开关（**两个都默认关闭 ⇒ 默认固件零影响**）
-
-| Kconfig | 默认 | 作用 |
-|---|---|---|
-| `CONFIG_ROBOMIND_PPM_PRODUCER_ENABLED` | `n` | 感知生产者（本地小屏也需要它） |
-| `CONFIG_ROBOMIND_TCP_CLIENT_ENABLED` | `n` | TCP 上报（需上面同时打开） |
-| `CONFIG_ROBOMIND_TCP_CLIENT_HOST` | `192.168.101.4` | PC 的 IP |
-| `CONFIG_ROBOMIND_TCP_CLIENT_PORT` | `9000` | 端口 |
-
-**关闭时零影响**：`tcp_client.cpp` 用整文件 `#if` 门控 ⇒ 默认态该 TU 的符号不在镜像里、`.bss` 零增量。
-
-> ⚠️ 反面例子：`ppm_producer.cpp` 是「文件始终编译、只由 `main.cpp` 的 `#if` 控制是否调用」，所以它 **57 B 静态存储仍会进默认态 `.bss`**。加新功能时**照 `tcp_client` 那样整文件门控**。
-
-### 资源代价（真机实测）
-
-| 项 | 值 |
+| 能力 | 当前状态 |
 |---|---|
-| 任务栈 | 4,096 B（峰值 **2,268 B**，余量 45%） |
-| `free_internal` 下降 | **4,444 B** |
-| 创建后 `largest` | **1,728 B** |
-| 帧率 | **~9.5 fps（105 ms/帧）** |
+| 五页项目终端 | 默认启动为总览 / 收件箱 / PPM / VVOS 链路 / 设备状态 |
+| 中文显示 | Noto CJK Flash 字库；固定 UI 缺字为 0，可切换英文并保存偏好 |
+| 消息接收 | UTF-8 正文、有界收件箱、详情 / 滚动 / 本地已读、判重与显示回执 |
+| 双向 VVOS | 一条 TCP 连接传输感知状态、显示消息和页面控制；接收不依赖 PPM 新帧 |
+| 摄像头 / PPM 链路 | camera init=ESP_OK；最终运行记录 1,400+ 帧，run_fail / encode_fail / fb_null 为 0 |
+| LCD 刷新 | 内部 5,120 字节 DMA 单缓冲，DMA 完成后释放 LVGL 刷新 |
+| 状态 UART | board_status 已编译 / 烧录并启动；UART1 TX43 / RX44，避开摄像头引脚 |
+| 触摸 | 当前读取仍为空实现，芯片 / 接线 / 校准尚待确认；页面从 PC 控制 |
+| AI 对话 | 历史 chat_ui / chat_engine 源码保留；当前正常启动使用项目终端 |
+| 其他模块 | 音频、TF 卡和旧本地命令保留历史实现；本轮未验收这些功能 |
 
-⚠️ **两个必须知道的实测事实**：
+`no_target=1400` 是无目标时的运行记录，证明采集 / 上报继续工作，不能作为识别或疲劳算法准确度验收。ZAO_MINI 当前未实际接入，界面如实显示未接入。
 
-1. **`largest` 掉到 1,728 B ⇒ 这是这块板上最后一个能加的任务。** 后续任何需要连续内存的功能（音频、第二个网络连接）都得先砍别的。
-2. **帧率受相机约束，不是 70 ms 设计值。** `vTaskDelayUntil` 只在循环体短于周期时起作用；`esp_camera_fb_get()` 等一帧约 **105 ms > 70 ms**，所以那个 70 ms 的 delay **一直在空转**。**任何按 70 ms 推算缓冲 / 超时的计算都要改成 105 ms。**
+## 实板与资源配置
 
-### 协议契约的真相源
+本轮验证硬件为 ESP32-S3（双核 240MHz、16MB Flash、8MB Octal PSRAM），ST7789 LCD 横屏 **320×240**，OV5640 摄像头。
 
-wire 格式的**真相源在 VVOS**（`MessageCodec` + wire 规格）。本仓库的 `main/wire_codec.cpp` 是**独立实现，不是共享代码**。
+- **Wi-Fi 仅支持 2.4GHz**。本机 5GHz 与板端 2.4GHz 在同一路由器局域网已验证互通。
+- 摄像头先于 Wi-Fi 初始化；摄像头 DMA 配置上限 16KiB，实际缓冲 15,360 字节。
+- 专用状态 UART1 默认 TX43 / RX44 / 115200。GPIO17 / 18 保留给摄像头 D6 / D7。
+- COM3 为本轮 USB Serial/JTAG 烧录和日志口，独立于外接 UART 状态口。
 
-| 想改什么 | 真相源 | 必须同步 |
-|---|---|---|
-| **帧格式 / 字段数** | VVOS `MessageCodec` + 规格 | 本仓库 `wire_codec.cpp` + Console 的 `testdata/` 基准包 |
-| 新增 topic | 本仓库 `wire_codec.cpp` | Console **无需改**（未知 topic 落 `RawPanel`） |
-| 新增 payload 字段 | PPM profile 的 `output.fields` | `wire_codec.cpp` 的 payload 语法 + Console 解析 |
+首次终端烧录出现 LCD / 摄像头 DMA 内存不足与 UART 引脚冲突，已修复后重新烧录和验收。旧单向上报阶段的堆 / 最大连续块数据属于历史基线，不作为当前终端的资源余量。
 
-**「副本永远不是真相源」**：改 `wire_codec.cpp` 前**必须先看 `message_codec.cpp`**，只看规格不够 —— 本项目就发生过「规格写 8 字段、实现已支持 11」。
+## PC 与板端的关系
 
-跨仓库改动的完整联动清单见 [`docs/PROJECTS.md`](docs/PROJECTS.md)。
+```mermaid
+flowchart LR
+    Camera[摄像头] --> PPM[PPM 感知]
+    PPM --> S3[RoboMind-S3 终端]
+    S3 <-->|VVOS 11 字段 / TCP 9000| Console[RoboMind-Console 后台桥]
+    Console <--> Server[LanChat 服务端]
+    Server <--> Client[LanChat Qt 主窗口]
+```
 
----
+网络上板端只承担 VVOS 协议。LanChat 登录、JSON、私聊 / 群告警和消息投递由 Console 桥承担；专用 UART 的 board_status JSON 是独立的 DiskPulse 状态通道。
 
-## 🚀 快速开始
+- **上行**：摄像头 → PPM → Console → LanChat 私聊 / 群告警。
+- **下行**：PC 文字消息 → LanChat 服务端 → Console → S3 收件箱 → 显示回执。
+- **页面操作**：LanChat 主窗口 **板端连接 → 板端页面**；无需另外打开 Console 窗口。
 
-### 前置条件
+配套仓库：[RoboMind-Console](https://github.com/Nagi-226/RoboMind_Console)、[LanChat-Next](https://github.com/Nagi-226/LanChat-Next)、[Virtual-Vehicle-OS](https://github.com/Nagi-226/Virtual-Vehicle-OS)、[PPM](https://github.com/Nagi-226/PPM)。
 
-- **ESP-IDF v5.2+** ([安装指南](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/))
-- **正点原子 ESP32-S3 小智AI套件** (或兼容硬件)
-- Python 3.10+ (仅 CI/Graphify)
+## 五页与消息边界
 
-### 编译 & 烧录
+| 页面 | 内容 |
+|---|---|
+| 总览 | 感知摘要、最新消息、链路与资源状态 |
+| 收件箱 | 消息列表、详情、上一条 / 下一条、正文滚动、本地已读 |
+| PPM | 感知结果、有效性和退化信息 |
+| VVOS 链路 | PC 连接与收发状态 |
+| 设备 | 内部堆 / PSRAM 和模块接入状态 |
+
+- 正文最多 **384 字节 UTF-8**；板端最多 **8 条**消息。优先淘汰已读，全为未读时拒收。
+- 同次开机的断线重连保留收件箱；设备重启后清空。
+- `accepted` 为进入收件队列；`rendered` 为可见预览或详情经过 LVGL 刷新并完成 LCD DMA，不表示人已读或一次显示了全文。
+- 中文基本汉字、常用标点可显示；emoji / 扩展汉字等缺字显示 `[?]`，原始消息字节保留。英文选项不会翻译消息正文。
+- PC 图片、表情包和文件扩展采用独立附件通道，不向此有界收件箱传输附件。
+
+PC 操作说明：[LanChat 板端面板](https://github.com/Nagi-226/LanChat-Next/blob/master/docs/board-panel.md)。
+
+## 构建与烧录
+
+### 依赖
+
+- ESP-IDF 5.2.7 为本轮验证版本。
+- PPM 仓库需要与本仓库放在同一级目录；组件与配置文件直接引用其源码。本轮使用 PPM `625fbf4`。
+- LVGL 8 与 esp32-camera 通过 [main/idf_component.yml](main/idf_component.yml) 声明。
+- 正文 / UI 生成字库已提交，不需要为普通构建重新下载或生成字体。
+
+```text
+workspace/
+├── PPM/
+└── RoboMind-S3/
+```
+
+### 常规 ESP-IDF 终端
+
+激活 ESP-IDF 环境后，在 RoboMind-S3 目录执行：
 
 ```bash
-# 1. 克隆仓库
-git clone https://github.com/Nagi-226/RoboMind-S3.git
-cd RoboMind-S3
-
-# 2. 激活 ESP-IDF
-. ~/esp-idf/export.sh
-
-# 3. 首次配置 — 填入 WiFi / API Key / GPIO 引脚
-idf.py menuconfig
-#   → RoboMind S3 Configuration
-#     → WiFi: 填 SSID / 密码
-#     → AI API: 填 API Key + endpoint
-#     → Display: 选驱动芯片 + GPIO 引脚
-
-# 4. 编译
-idf.py build
-
-# 5. 烧录并查看串口日志
-idf.py -p /dev/ttyUSB0 flash monitor
+idf.py -B build_terminal set-target esp32s3
+idf.py -B build_terminal menuconfig
+idf.py -B build_terminal build
+idf.py -B build_terminal -p <serial-port> flash monitor
 ```
 
-> ⚠️ **首次使用前必读**: [`docs/board_arrival_checklist.md`](docs/board_arrival_checklist.md) — 板子到货后的逐项执行清单。
+menuconfig 中配置本机 **2.4GHz Wi-Fi**、实际显示 / 摄像头引脚和 PC 地址。终端运行不需要 AI API Key。
 
----
-
-## 📂 项目结构
-
-```
-RoboMind-S3/
-├── README.md                          # 项目总览 (你在读)
-├── CLAUDE.md                          # Claude Code 架构师指南
-├── CODEWHALE.md                       # CodeWhale 日常开发者指南
-├── REASONIX.md                        # Reasonix 调试专家指南
-├── CODEX.md                           # Codex 高级资深开发者指南
-├── HERMES.md                          # Hermes 知识策展指南
-├── GUARDRAILS.md                      # 五层防御护栏
-├── CMakeLists.txt                     # ESP-IDF 顶层 CMake
-├── sdkconfig.defaults                 # Kconfig 默认值
-├── partitions.csv                     # Flash 分区表 (16MB, OTA 双区)
-│
-├── main/                              # 应用代码
-│   ├── CMakeLists.txt                 # 组件注册
-│   ├── Kconfig.projbuild              # menuconfig 菜单 (51 configs)
-│   ├── main.cpp                       # 系统入口
-│   ├── wifi_manager.h/cpp             # WiFi STA 管理
-│   ├── chat_engine.h/cpp              # AI 对话引擎 (HTTP/SSE)
-│   ├── display_driver.h/cpp           # LCD SPI + LVGL + Touch
-│   ├── chat_ui.h/cpp                  # LVGL 聊天界面
-│   ├── audio_io.h/cpp                 # I2S 音频输入/输出
-│   ├── camera_driver.h/cpp            # OV5640 摄像头驱动
-│   ├── sd_card.h/cpp                  # TF 卡文件系统
-│   └── system_monitor.h/cpp           # 系统健康监控
-│
-├── .github/workflows/
-│   └── pr-checks.yml                  # CI 门禁 (5 jobs)
-│
-└── docs/
-    ├── version_roadmap.md             # 24 版本迭代路线图
-    ├── hardware_spec.md               # 硬件规格 + GPIO 引脚表
-    ├── board_arrival_checklist.md     # 板子到货检查清单
-    └── reviews/                       # 代码审查报告归档
-```
-
----
-
-## 👥 开发团队 (5-Agent AI 协作)
-
-> 本项目采用 **AI 多智能体协作开发** 模式，由 Claude Code 担任架构师，三名实现者按任务复杂度分级路由，Hermes 负责知识沉淀。
-
-| 角色 | Agent | 模型 | 职责 |
-|------|-------|------|------|
-| 🏗️ **架构师** | Claude Code | Claude | 架构设计 · 版本规划 · 代码审查 · 验收拍板 |
-| 🔧 **高级开发者** | Codex | GPT-5.5 | 复杂模块 · 协议实现 · 多文件重构 · 安全代码 |
-| 🐋 **日常开发者** | CodeWhale | DeepSeek V4 | 单文件修复 · Kconfig · 编译烧录 · Plan→Agent 安全网 |
-| 🧠 **调试专家** | Reasonix | DeepSeek V4 | 复杂 Bug · 内存泄漏 · 死锁 · Cache-First 长会话 |
-| 🕊️ **知识策展** | Hermes | DeepSeek V4 | 技能创建 · 跨会话记忆 · 定时任务 · 多平台通知 |
-
-```
-Claude Code (架构/审查/验收)
-    │
-    ├── 复杂任务 (新模块/协议/多文件) → Codex (GPT-5.5)
-    ├── 日常任务 (单文件/Kconfig/编译) → CodeWhale (DS V4)
-    └── 调试任务 (Bug/泄漏/死锁)      → Reasonix (DS V4, Cache-First)
-    │
-    └── 知识沉淀 → Hermes → 技能化 → 下次一秒找到
-```
-
-🛡️ **护栏**: 项目遵循 [`GUARDRAILS.md`](GUARDRAILS.md) 六层防御体系，包含 Worktree 隔离、文件级偏离检测、偏离回拽五步 SOP。
-
----
-
-## 📊 版本进度
-
-| Phase | 版本 | 状态 | 里程碑 |
-|-------|------|------|--------|
-| 🔵 **骨架** | v0.0.1 ~ v0.0.9 | ✅ 9/9 | 全部模块实现 + CI/CD + 系统集成 |
-| ✅ **启动** | v0.1.0 ~ v0.1.4 | ✅ **完成** | 开箱 → GPIO → 烧录 → **屏幕亮** |
-| 🟡 **对话** | v0.1.5 ~ v0.1.8 | 🟡 **部分** | WiFi ✅ / 触摸 ❌（无驱动）/ AI 对话 ⚠️（API Key 未填 → HTTP 401） |
-| ⬜ **打磨** | v0.1.9 | ⬜ 未开始 | UI 打磨 + 异常处理 |
-| 🟡 **拍照** | v0.2.0 ~ v0.2.2 | 🟡 **部分** | OV5640 驱动 ✅（帧统计实际在跑）/ JPEG 编码 ⏳ |
-| ⏭️ **存储** | v0.2.3 ~ v0.2.4 | ⏭️ **跳过** | TF 卡 SPI 引脚与 LCD 冲突（`Skipping SD auto-mount`） |
-| ⬜ **语音** | v0.3.x | 未来 | ASR + TTS 全双工语音 |
-| ⬜ **视觉** | v0.4.x | 未来 | 拍照 → Vision → AI 描述 |
-
-### ⚠️ 原 roadmap 之外新增：感知链路（v0.5.x）
-
-板子到货后按实际需求新增的三项，**不在上面 24 个版本的规划里**：
-
-| 能力 | 状态 | 实测数据 |
+| 配置 | 默认 | 用途 |
 |---|---|---|
-| **PPM 集成** | ✅ | 摄像头 → 感知决策，400 帧 `ok=400 run_fail=0` |
-| **TCP 数据上报** | ✅ | 11 字段 wire 帧，538 帧 `Decode` 全过；栈峰值 2,268 B |
-| **PC 端控制台** | ✅ | [RoboMind-Console](https://github.com/Nagi-226/RoboMind_Console) — 实时显示感知结果 |
+| `CONFIG_ROBOMIND_PPM_PRODUCER_ENABLED` | n | 启动感知生产任务 |
+| `CONFIG_ROBOMIND_TCP_CLIENT_ENABLED` | n | 启动双向 VVOS 连接；PPM 关闭时仍可接收显示消息 |
+| `CONFIG_ROBOMIND_TCP_CLIENT_HOST` | Kconfig 值 | 修改为运行 Console 的 PC IPv4 地址 |
+| `CONFIG_ROBOMIND_TCP_CLIENT_PORT` | 9000 | Console 监听端口 |
+| `CONFIG_ROBOMIND_BOARD_STATUS_ENABLED` | n | 独立 UART 的 DiskPulse 状态任务 |
 
-> **为什么单独列**：上面那个"9/24 版本完成"的进度条**已经不能反映实际能力了**。板子在跑感知、在发 TCP、PC 端在显示，而这些在 roadmap 里都还没有编号。
+两个网络 / 感知开关控制对应任务，默认界面仍为项目终端。`sdkconfig.defaults` 的 Wi-Fi / API 字符串为占位值；本机真实 `sdkconfig` 不入库。
 
+### 本机 Windows 辅助脚本
+
+```powershell
+.\tools\idf-terminal.ps1 -Action build
+.\tools\idf-terminal.ps1 -Action flash -Port COM3
+.\tools\idf-terminal.ps1 -Action monitor -Port COM3
 ```
-版本编号: ██████████░░░░░░░░░░ 9/24
-实际能力: 上面 9 个 + 3 项 roadmap 外新增（感知链路 / TCP 上报 / PC 控制台）
+
+脚本使用 `build_terminal/` 和本机 `D:\Espressif` 工具链路径；不同安装位置需要调整脚本或使用常规 ESP-IDF 环境。COM3 只代表本轮设备，其他机器使用实际端口。
+
+## 中文字库
+
+内置 Noto Sans CJK SC 字体，正文 16px、固定 UI 12px。最新覆盖检查：正文 **21,197** 个映射，UI **184** 个映射，两者固定 UI 缺字列表均为空。
+
+```powershell
+py tools/generate_terminal_fonts.py --check
 ```
 
-> **进度条为什么不改数字**：24 个版本编号是原规划，改数字会让历史对不上。但它**已经不代表实际能力**——板子早就在跑感知和 TCP 上报了，那些在 roadmap 里没有编号。**看能力请看「功能矩阵」和「感知链路」那一节。**
+修改固定 UI 中文后重生成 12px 子集并检查覆盖。字体来源、SHA256、lv_font_conv 版本和重生成步骤见 [main/fonts/README.md](main/fonts/README.md)；字体遵循 [SIL OFL 1.1](main/fonts/OFL.txt)。
 
-详见 [`docs/version_roadmap.md`](docs/version_roadmap.md) — 24 个版本的详细任务分解。
+## 验收与后续
 
----
+### 本轮已验收（2026-11-21）
 
-## 🤝 贡献
+- 完整 ESP-IDF 构建成功，固件 2,699,568 字节；COM3 烧录各段校验通过。
+- UTF-8 / 转义 / 尺寸 / 坏帧 / 拆包粘包 / ACK / 导航白名单的 host 检查通过。
+- 实际 LanChat → Console → S3 中文消息 ID 4 / 5 的 `rendered`、五页、详情、滚动、本地已读和语言切换通过。
+- 最终持续运行窗口记录 1,400+ 帧，未出现 abort / Guru Meditation / LCD DMA 内存错误。
+- 同步验证 Console 上行 **6/6**、独立下行，以及 Qt **10/10**；正式客户端和 Console 部署 SHA256 对应构建产物。
 
-本项目欢迎所有形式的贡献！但请注意其特殊的开发模式：
+完整判据、日志摘要与恢复路径：[docs/terminal_v1_acceptance.md](docs/terminal_v1_acceptance.md)。日志和旧全量固件备份保留本机，备份含设备配置。
 
-- **架构决策**由 Claude Code 统筹，实现由 Codex / CodeWhale / Reasonix 按复杂度分级执行
-- 如果你想贡献代码，请先阅读相关 Agent 的指南文件（`CODEX.md` / `CODEWHALE.md` / `REASONIX.md`）
-- 所有 PR 会自动触发 5 项 CI 检查（clang-format / cppcheck / Kconfig / MD / Guardrail）
-- 提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/) 规范
+### 尚未完成
 
----
+- 用户后续界面布局优化；当前初版已应用。
+- 触摸芯片 / 接线 / 校准及交互实现。
+- 物理屏幕字体观感、背光、颜色的照片 / 人眼目检。
+- DiskPulse 通过 UART43/44 的实际 status 收帧与 hello→ack。
+- 断开路由器后的完整离线开机验证、多板接入与 ZAO_MINI 实际集成。
+- 日志出现过一次非致命摄像头 EV-EOF-OVF，随后继续采集；摄像头时序优化需后续验证。
 
-## 📄 许可
+## 目录与历史
 
-[MIT License](LICENSE) © 2026 Nagi-226
+```text
+main/main.cpp          当前启动入口
+main/device_ui.*        五页界面、收件箱与显示回执
+main/terminal_tcp.cpp  双向 VVOS pump
+main/terminal_protocol.* 显示消息、页面命令与回执协议
+main/wire_codec.*      PPM 感知信封编码
+main/display_driver.*  ST7789 / LVGL / DMA 刷新
+main/board_status*     专用 UART 资源状态
+main/fonts/            生成字库、来源与 OFL 许可
+components/ppm/        旁边 PPM 仓库的 IDF 组件接入
+tools/                 构建、协议验证、字体与串口日志工具
+docs/                  实板验收、协议联动和历史规划
+```
 
----
+历史 AI / 音频 / 拍照规划保留在 [docs/version_roadmap.md](docs/version_roadmap.md)，跨仓协议联动见 [docs/PROJECTS.md](docs/PROJECTS.md)。当前正常启动和实际完成项以本 README 及终端验收文档为准。
 
-<p align="center">
-  <sub>Built with ❤️ by human + 5 AI agents · <a href="docs/version_roadmap.md">Roadmap</a> · <a href="CLAUDE.md">Architecture</a> · <a href="GUARDRAILS.md">Guardrails</a></sub>
-</p>
+MIT © 2026 Nagi-226。Noto 字体许可独立遵循 SIL OFL 1.1。
