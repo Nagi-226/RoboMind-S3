@@ -73,3 +73,12 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 
 # --- Main Task Stack ---
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Project terminal fonts and existing board-status task snapshots.
+CONFIG_LV_FONT_FMT_TXT_LARGE=y
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+# Preserve camera D6/D7 (GPIO17/18); dedicated status UART uses the UART header.
+CONFIG_ROBOMIND_BOARD_STATUS_TX_GPIO=43
+CONFIG_ROBOMIND_BOARD_STATUS_RX_GPIO=44
+# QVGA frames remain in PSRAM; smaller DMA chunks preserve internal heap.
+CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX=16384

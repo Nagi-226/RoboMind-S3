@@ -446,3 +446,45 @@ menu "RoboMind S3 Configuration"
     endmenu
 
 endmenu
+
+menu "RoboMind Board Status (Serial to DiskPulse)"
+    config ROBOMIND_BOARD_STATUS_ENABLED
+        bool "Enable board status serial reporter (S3 -> DiskPulse)"
+        default n
+        help
+          周期经专用 UART 发 [u32BE]+JSON status 帧给 DiskPulse；
+          收到 host hello 回 ack。关闭时默认固件行为不变。
+
+    config ROBOMIND_BOARD_STATUS_UART_NUM
+        int "UART number (dedicated, not console)"
+        default 1
+        range 0 2
+        depends on ROBOMIND_BOARD_STATUS_ENABLED
+
+    config ROBOMIND_BOARD_STATUS_TX_GPIO
+        int "UART TX GPIO"
+        default 43
+        depends on ROBOMIND_BOARD_STATUS_ENABLED
+
+    config ROBOMIND_BOARD_STATUS_RX_GPIO
+        int "UART RX GPIO"
+        default 44
+        depends on ROBOMIND_BOARD_STATUS_ENABLED
+
+    config ROBOMIND_BOARD_STATUS_BAUD
+        int "UART baud"
+        default 115200
+        depends on ROBOMIND_BOARD_STATUS_ENABLED
+
+    config ROBOMIND_BOARD_STATUS_INTERVAL_MS
+        int "status frame interval (ms)"
+        default 1000
+        range 100 60000
+        depends on ROBOMIND_BOARD_STATUS_ENABLED
+
+    config ROBOMIND_BOARD_STATUS_MAX_FILES
+        int "max file-tree nodes per frame"
+        default 64
+        range 1 512
+        depends on ROBOMIND_BOARD_STATUS_ENABLED
+endmenu

@@ -22,6 +22,7 @@ public:
 
     bool Initialize();
     void RunLvglLoop();
+    bool WaitForFrame();
     lv_disp_t* GetDisplay() const { return display_; }
     void SetBacklight(uint8_t percent);
 
@@ -52,6 +53,7 @@ private:
     esp_timer_handle_t tick_timer_{nullptr};
     lv_color_t* buf1_{nullptr};
     lv_color_t* buf2_{nullptr};
+    bool flush_failed_{false};
 
     int display_width_{320};
     int display_height_{240};

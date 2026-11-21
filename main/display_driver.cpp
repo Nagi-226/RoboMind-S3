@@ -7,6 +7,7 @@
  */
 
 #include "display_driver.h"
+#include "device_ui.h"
 
 #include "driver/gpio.h"
 #include "driver/i2c.h"
@@ -332,26 +333,13 @@ bool DisplayDriver::Initialize() {
     // 5. LVGL
     lv_init();
 
-    size_t buf_size = display_width_ * display_height_ / 4;
+    // SPI DMA cannot use the PSRAM draw buffer directly on this IDF configuration.
+    // Small internal strips avoid hidden full-screen copies and preserve camera/Wi-Fi heap.
+    size_t buf_size = display_width_ * 8;
     size_t buf_bytes = buf_size * sizeof(lv_color_t);
-    buf1_ = static_cast<lv_color_t*>(heap_caps_malloc(buf_bytes, MALLOC_CAP_SPIRAM));
-    if (buf1_) {
-        buf2_ = static_cast<lv_color_t*>(heap_caps_malloc(buf_bytes, MALLOC_CAP_SPIRAM));
-        ESP_LOGI(TAG, "LVGL PSRAM buf1 OK: %u bytes", static_cast<unsigned>(buf_bytes));
-        if (buf2_) {
-            ESP_LOGI(TAG, "LVGL PSRAM buf2 OK: %u bytes", static_cast<unsigned>(buf_bytes));
-        }
-    } else {
-        ESP_LOGW(TAG, "LVGL PSRAM buffer alloc failed, falling back to internal DMA RAM");
-        buf_size = display_width_ * 20;
-        buf_bytes = buf_size * sizeof(lv_color_t);
-        buf1_ = static_cast<lv_color_t*>(
-            heap_caps_malloc(buf_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
-        buf2_ = static_cast<lv_color_t*>(
-            heap_caps_malloc(buf_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
-    }
+    buf1_ = static_cast<lv_color_t*>(heap_caps_malloc(buf_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+    ESP_LOGI(TAG, "LVGL internal DMA strip: %u bytes", static_cast<unsigned>(buf_bytes));
     if (!buf1_) { ESP_LOGE(TAG, "LVGL buf1 alloc failed"); return false; }
-    if (!buf2_) { ESP_LOGW(TAG, "LVGL buf2 alloc failed, single buffer mode"); }
 
     lv_disp_draw_buf_init(&draw_buf_, buf1_, buf2_, buf_size);
 
@@ -363,6 +351,12 @@ bool DisplayDriver::Initialize() {
     disp_drv.draw_buf = &draw_buf_;
     display_ = lv_disp_drv_register(&disp_drv);
     if (!display_) { ESP_LOGE(TAG, "LVGL disp register failed"); return false; }
+    esp_lcd_panel_io_callbacks_t callbacks = {};
+    callbacks.on_color_trans_done = [](esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, void* user) {
+        lv_disp_flush_ready(static_cast<lv_disp_drv_t*>(user));
+        return false;
+    };
+    if (!CheckEsp(esp_lcd_panel_io_register_event_callbacks(panel_io_, &callbacks, display_->driver), "LCD transfer callbacks")) return false;
 
     // 6. Touch (optional)
 #if CONFIG_ROBOMIND_TOUCH_ENABLE && CONFIG_ROBOMIND_TOUCH_XPT2046
@@ -398,9 +392,10 @@ void DisplayDriver::LvglFlushCallback(lv_disp_drv_t* disp, const lv_area_t* area
     esp_err_t ret = esp_lcd_panel_draw_bitmap(self->panel_, area->x1, area->y1,
                                               area->x2 + 1, area->y2 + 1, color_p);
     if (ret != ESP_OK) {
+        self->flush_failed_ = true;
         ESP_LOGE(TAG, "LVGL flush failed: %s", esp_err_to_name(ret));
+        lv_disp_flush_ready(disp);
     }
-    lv_disp_flush_ready(disp);
 }
 
 void DisplayDriver::LvglTouchCallback(lv_indev_drv_t*, lv_indev_data_t* data) {
@@ -421,6 +416,7 @@ void DisplayDriver::RunLvglLoop() {
     while (true) {
         vTaskDelay(period);
         lv_timer_handler();
+        DeviceUI::GetInstance()->AfterFrame();
     }
 }
 
@@ -430,4 +426,16 @@ void DisplayDriver::SetBacklight(uint8_t percent) {
     if (g_xl9555_ok) {
         SetXl9555Output(8, percent > 0);
     }
+}
+
+bool DisplayDriver::WaitForFrame() {
+    flush_failed_ = false;
+    lv_obj_invalidate(lv_scr_act());
+    lv_refr_now(display_);
+    const TickType_t start = xTaskGetTickCount();
+    while (display_->driver->draw_buf->flushing) {
+        if (xTaskGetTickCount() - start > pdMS_TO_TICKS(1000)) return false;
+        vTaskDelay(1);
+    }
+    return !flush_failed_;
 }

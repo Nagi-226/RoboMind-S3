@@ -11,17 +11,23 @@ idf_component_register(
         "main.cpp"
         "ppm_producer.cpp"
         "wire_codec.cpp"
-        "tcp_client.cpp"
+        "terminal_tcp.cpp"
         "wifi_manager.cpp"
         "chat_engine.cpp"
         "display_driver.cpp"
         "chat_ui.cpp"
+        "device_ui.cpp"
+        "terminal_protocol.cpp"
+        "fonts/robomind_cjk_16.c"
+        "fonts/robomind_ui_12.c"
         "audio_io.cpp"
         "camera_driver.cpp"
         "camera_budget.cpp"
         "resource_gate.cpp"
         "sd_card.cpp"
         "system_monitor.cpp"
+        "board_status.cpp"
+        "board_status_json.cpp"
     INCLUDE_DIRS
         "."
         "${CMAKE_CURRENT_BINARY_DIR}"
@@ -35,6 +41,7 @@ idf_component_register(
         json
         ppm
         esp32-camera
+        esp_partition
     PRIV_REQUIRES
         driver
         esp_timer
