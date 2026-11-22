@@ -9,6 +9,8 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
+#include "esp_netif.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <cerrno>
@@ -28,14 +30,59 @@ TerminalLinkStats tcp_terminal_stats(){portENTER_CRITICAL(&link_mux);const auto 
 
 #if CONFIG_ROBOMIND_TCP_CLIENT_ENABLED
 namespace {
-void receive_frame(char* frame,size_t size,void*){
+struct QuerySlot { terminal::Query request{}; bool pending=false; };
+void receive_frame(char* frame,size_t size,void* context){
     terminal::Message message{};terminal::ProjectState project{};terminal::Navigation navigation{};
-    const auto kind=terminal::decode(frame,size,&message,&project,&navigation);
+    terminal::Query query{};
+    const auto kind=terminal::decode(frame,size,&message,&project,&navigation,&query);
     if(kind==terminal::Kind::Message)DeviceUI::GetInstance()->Receive(message);
     else if(kind==terminal::Kind::ProjectState)DeviceUI::GetInstance()->SetProject(project.lanchat);
     else if(kind==terminal::Kind::Navigation)DeviceUI::GetInstance()->Navigate(navigation);
+    else if(kind==terminal::Kind::Query){auto* slot=static_cast<QuerySlot*>(context);if(!slot->pending){slot->request=query;slot->pending=true;}}
     else{ESP_LOGW("terminal_tcp","invalid display frame dropped");return;}
     portENTER_CRITICAL(&link_mux);++stats.rx;stats.last_rx_ms=now();portEXIT_CRITICAL(&link_mux);
+}
+size_t query_reply(const terminal::Query& query,char* tx,size_t capacity){
+    char payload[384];
+    ppm_producer_snapshot_t snapshot{};
+    const bool sample=!std::strcmp(query.kind,"perception")&&ppm_producer_snapshot(&snapshot);
+    const uint64_t uptime=static_cast<uint64_t>(esp_timer_get_time()/1000);
+    int n=std::snprintf(payload,sizeof(payload),"id=%s;kind=%s;version=1;up=%llu",query.id,query.kind,static_cast<unsigned long long>(uptime));
+    if(n<0||static_cast<size_t>(n)>=sizeof(payload))return 0;
+    const size_t used=static_cast<size_t>(n);
+    if(!std::strcmp(query.kind,"perception")){
+        if(!sample)n=std::snprintf(payload+used,sizeof(payload)-used,";sample=0");
+        else{
+            const auto& s=snapshot.sem;
+            const auto validity=[](uint8_t v){return v==PPM_SEM_VALID_OK?'O':v==PPM_SEM_VALID_INVALID?'I':'N';};
+            char dl[8]="-",es[8]="-",ms[8]="-";
+            if(s.drowsy_valid==PPM_SEM_VALID_OK)std::snprintf(dl,sizeof(dl),"%u",s.drowsy_level);
+            if(s.eye_valid==PPM_SEM_VALID_OK)std::snprintf(es,sizeof(es),"%d",s.eye_state);
+            if(s.mouth_valid==PPM_SEM_VALID_OK)std::snprintf(ms,sizeof(ms),"%d",s.mouth_state);
+            n=std::snprintf(payload+used,sizeof(payload)-used,";sample=1;sample_ms=%llu;dv=%c;dl=%s;ev=%c;es=%s;mv=%c;ms=%s;ab=%u;dg=%u",
+                static_cast<unsigned long long>(s.ts_ms),validity(s.drowsy_valid),dl,validity(s.eye_valid),es,validity(s.mouth_valid),ms,s.absent_100ms,s.degrade);
+        }
+    }else if(!std::strcmp(query.kind,"link")){
+        wifi_ap_record_t ap{};const bool wifi=esp_wifi_sta_get_ap_info(&ap)==ESP_OK;
+        esp_netif_ip_info_t info{};auto* netif=esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+        char ip[20]="unknown";
+        if(netif&&esp_netif_get_ip_info(netif,&info)==ESP_OK)std::snprintf(ip,sizeof(ip),IPSTR,IP2STR(&info.ip));
+        const auto link=tcp_terminal_stats();
+        n=std::snprintf(payload+used,sizeof(payload)-used,";wifi=%u;ip=%s;rssi=%d;tcp=%u;tx=%lu;rx=%lu;last_rx_age=%lu",wifi?1u:0u,ip,wifi?ap.rssi:0,link.connected?1u:0u,
+            static_cast<unsigned long>(link.tx),static_cast<unsigned long>(link.rx),static_cast<unsigned long>(now()-link.last_rx_ms));
+    }else{
+        multi_heap_info_t memory{};heap_caps_get_info(&memory,MALLOC_CAP_INTERNAL);
+        n=std::snprintf(payload+used,sizeof(payload)-used,";heap=%u;largest=%u;minimum=%u;psram=%u;ppm=%u;zao=0",
+            static_cast<unsigned>(memory.total_free_bytes),static_cast<unsigned>(memory.largest_free_block),
+            static_cast<unsigned>(memory.minimum_free_bytes),static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+#if CONFIG_ROBOMIND_PPM_PRODUCER_ENABLED
+            1u);
+#else
+            0u);
+#endif
+    }
+    if(n<0||static_cast<size_t>(n)>=sizeof(payload)-used)return 0;
+    return terminal::encode_query_reply(payload,tx,capacity,now());
 }
 int connect_pc(){
     int sock=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);if(sock<0)return -1;
@@ -63,18 +110,19 @@ void run(void*){
         connection(true);backoff=0;reader.reset();
         ESP_LOGI("terminal_tcp","connected %s:%d",CONFIG_ROBOMIND_TCP_CLIENT_HOST,CONFIG_ROBOMIND_TCP_CLIENT_PORT);
         bool alive=true;size_t size=terminal::encode_capabilities(tx,512,now()),offset=0;
-        uint32_t last_generation=0;
+        uint32_t last_generation=0;QuerySlot query;
         while(alive){
             uint8_t input[256];
             // Read first on every tick, even when PPM is disabled or produces no new frame.
             const int count=recv(sock,input,sizeof(input),0);
-            if(count>0){if(!reader.feed(input,static_cast<size_t>(count),receive_frame,nullptr))alive=false;}
+            if(count>0){if(!reader.feed(input,static_cast<size_t>(count),receive_frame,&query))alive=false;}
             else if(count==0)alive=false;
             else if(errno!=EWOULDBLOCK&&errno!=EAGAIN)alive=false;
             if(!alive)break;
             if(offset==size){
                 char id[64],status[16],view[192];size=0;offset=0;
-                if(DeviceUI::GetInstance()->TakeAck(id,sizeof(id),status,sizeof(status)))size=terminal::encode_ack(id,status,tx,512,now());
+                if(query.pending){size=query_reply(query.request,tx,512);ESP_LOGI("terminal_query","kind=%s bytes=%u stack_free=%u",query.request.kind,static_cast<unsigned>(size),static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)*sizeof(StackType_t)));query.pending=false;}
+                else if(DeviceUI::GetInstance()->TakeAck(id,sizeof(id),status,sizeof(status)))size=terminal::encode_ack(id,status,tx,512,now());
                 else if(DeviceUI::GetInstance()->TakeView(view,sizeof(view)))size=terminal::encode_view(view,tx,512,now());
                 else{
                     ppm_producer_snapshot_t snapshot{};
@@ -95,7 +143,8 @@ void run(void*){
     }
 }
 }
-void tcp_client_start(){if(xTaskCreate(run,"terminal_tcp",4096,nullptr,3,nullptr)!=pdPASS)ESP_LOGE("terminal_tcp","task creation failed");}
+// Query formatting and Wi-Fi APIs share this stack; physical tests require >1 KiB margin.
+void tcp_client_start(){if(xTaskCreate(run,"terminal_tcp",6144,nullptr,3,nullptr)!=pdPASS)ESP_LOGE("terminal_tcp","task creation failed");}
 #else
 void tcp_client_start(){}
 #endif

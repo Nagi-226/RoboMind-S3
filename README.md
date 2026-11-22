@@ -11,6 +11,7 @@
 | 能力 | 当前状态 |
 |---|---|
 | 五页项目终端 | 默认启动为总览 / 收件箱 / PPM / VVOS 链路 / 设备状态 |
+| 只读查询反馈 | 经 VVOS 返回感知 / 链路 / 设备快照；Console 在 LanChat 原会话回复，帮助由 PC 处理 |
 | 中文显示 | Noto CJK Flash 字库；固定 UI 缺字为 0，可切换英文并保存偏好 |
 | 消息接收 | UTF-8 正文、有界收件箱、详情 / 滚动 / 本地已读、判重与显示回执 |
 | 双向 VVOS | 一条 TCP 连接传输感知状态、显示消息和页面控制；接收不依赖 PPM 新帧 |
@@ -143,8 +144,7 @@ py tools/generate_terminal_fonts.py --check
 
 ### 尚未完成
 
-- **下一轮先实现感知 / 链路 / 设备 / 帮助四项只读查询**：S3 提供有界结构化状态快照，Console 汇总并回复 LanChat 原会话。保留有效性、采样时间和无数据状态；目前未实现查询回复。
-- **异地组网已选 Tailscale**：S3 保持本地 2.4 GHz Wi-Fi → Console，由 PC 接入组网；尚未部署或验收。
+- **异地 Tailscale 两机验收**：PC 本机安装 / 在线 / 虚拟地址接入已完成，S3 保持本地 2.4 GHz Wi-Fi → Console；第二台异地 PC 的连接与传输待验。
 - **后续评估外部大模型 API**：为板端交互提供自然语言理解和自由对话。建议 PC / Console 管理模型调用与凭据，S3 提供真实状态、展示摘要；若直接调用 API，先验证 TLS、内存、超时和凭据保护。历史 chat_engine 未在正常终端启动中启用。
 - 用户后续界面布局优化；当前初版已应用。
 - 触摸芯片 / 接线 / 校准及交互实现。
@@ -153,7 +153,9 @@ py tools/generate_terminal_fonts.py --check
 - 断开路由器后的完整离线开机验证、多板接入与 ZAO_MINI 实际集成。
 - 日志出现过一次非致命摄像头 EV-EOF-OVF，随后继续采集；摄像头时序优化需后续验证。
 
-2026-11-21 已确认的决策及 2026-11-22 继续入口：[跨仓实施清单](https://github.com/Nagi-226/LanChat-Next/blob/master/docs/next-steps-20261122.md)。顺序为四项查询 → Tailscale 异地验收 → 后续外部模型评估；本次收尾仅同步文档。
+**2026-11-22 查询验收**：协议 host test、完整构建与 COM3 同产物烧录通过；真实 LanChat 服务端 / Console / S3 验证四项私聊及一次群聊。TCP 栈扩为 6144 字节（新增运行期 2 KiB），实测查询余量 2352 字节；protocol/TCP 可写静态区仍为 24 字节。当前感知样本为未计算，通信通过不代表算法准确度通过。协议与边界：[查询协议](docs/status-query-protocol.md)。
+
+当前进度及下一步：[跨仓实施清单](https://github.com/Nagi-226/LanChat-Next/blob/master/docs/next-steps-20261122.md)。四项查询已实施，后续为 Tailscale 异地双机验收和外部模型评估。
 
 ## 目录与历史
 

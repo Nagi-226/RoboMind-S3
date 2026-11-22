@@ -76,7 +76,8 @@ bool valid_action(const char* action){
     for(const char* allowed:actions)if(!std::strcmp(action,allowed))return true;
     return false;
 }
-Kind decode(char* frame,size_t size,Message* message,ProjectState* project,Navigation* navigation){
+bool valid_query(const char* kind){return kind&&(!std::strcmp(kind,"perception")||!std::strcmp(kind,"link")||!std::strcmp(kind,"device"));}
+Kind decode(char* frame,size_t size,Message* message,ProjectState* project,Navigation* navigation,Query* query){
     if(!frame||!size||size>kFrameMax||std::memchr(frame,0,size))return Kind::Invalid;
     char* fields[11]{};size_t count=1;fields[0]=frame;
     char* write=frame;bool escaped=false;
@@ -94,6 +95,12 @@ Kind decode(char* frame,size_t size,Message* message,ProjectState* project,Navig
     if(std::strcmp(fields[1],"event")&&std::strcmp(fields[1],"control"))return Kind::Invalid;
     if(std::strcmp(fields[2],"best_effort")&&std::strcmp(fields[2],"at_least_once"))return Kind::Invalid;
     if(std::strcmp(fields[7],"robomind-s3"))return Kind::Invalid;
+    if(!std::strcmp(fields[8],"device/query")){
+        if(std::strcmp(fields[6],"console")||!query||
+           !value(fields[10],"id",query->id,sizeof(query->id))||!identifier(query->id)||
+           !value(fields[10],"kind",query->kind,sizeof(query->kind))||!valid_query(query->kind))return Kind::Invalid;
+        return Kind::Query;
+    }
     if(!std::strcmp(fields[8],"ui/navigation")){
         if(!navigation||!value(fields[10],"id",navigation->id,sizeof(navigation->id))||!identifier(navigation->id)||
            !value(fields[10],"action",navigation->action,sizeof(navigation->action))||!valid_action(navigation->action))return Kind::Invalid;
@@ -120,8 +127,9 @@ size_t encode_ack(const char* id,const char* status,char* output,size_t capacity
     return wrap(output,capacity,"ui/message_ack",payload,now);
 }
 size_t encode_capabilities(char* output,size_t capacity,uint32_t now){
-    return wrap(output,capacity,"ui/capabilities","version=1;pages=home,inbox,ppm,link,device;language=zh,en;text_max=384;navigation=1",now);
+    return wrap(output,capacity,"ui/capabilities","version=1;pages=home,inbox,ppm,link,device;language=zh,en;text_max=384;navigation=1;query=1",now);
 }
+size_t encode_query_reply(const char* payload,char* output,size_t capacity,uint32_t now){return wrap(output,capacity,"device/query_reply",payload,now);}
 size_t encode_view(const char* payload,char* output,size_t capacity,uint32_t now){return wrap(output,capacity,"ui/view_state",payload,now);}
 bool FrameReader::feed(const uint8_t* data,size_t size,Callback callback,void* context){
     for(size_t i=0;i<size;++i){

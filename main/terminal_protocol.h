@@ -18,9 +18,12 @@ struct Message {
 };
 struct ProjectState { bool lanchat=false; };
 struct Navigation { char id[64]{}; char action[20]{}; };
-enum class Kind { Invalid, Message, ProjectState, Navigation };
+struct Query { char id[64]{}; char kind[16]{}; };
+enum class Kind { Invalid, Message, ProjectState, Navigation, Query };
 // Caller supplies a mutable, NUL-terminated frame; no dynamic allocation.
-Kind decode(char* frame, size_t size, Message* message, ProjectState* project, Navigation* navigation=nullptr);
+Kind decode(char* frame, size_t size, Message* message, ProjectState* project, Navigation* navigation=nullptr, Query* query=nullptr);
+bool valid_query(const char* kind);
+size_t encode_query_reply(const char* payload,char* output,size_t capacity,uint32_t now);
 bool valid_action(const char* action);
 bool valid_utf8(const char* text);
 size_t encode_ack(const char* id,const char* status,char* output,size_t capacity,uint32_t now);

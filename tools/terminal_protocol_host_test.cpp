@@ -41,5 +41,18 @@ int main(){
     assert(std::string(nav.id)=="nav1"&&std::string(nav.action)=="device");
     command="1|event|at_least_once|8|1700000000000|5000|console|robomind-s3|ui/navigation|test|id=nav1;action=reboot";
     assert(terminal::decode(command.data(),command.size(),&message,&project,&nav)==Kind::Invalid);
+    terminal::Query query{};
+    command="1|event|at_least_once|9|100|5000|console|robomind-s3|device/query|test|id=q1;kind=perception";
+    assert(terminal::decode(command.data(),command.size(),&message,&project,&nav,&query)==Kind::Query);
+    assert(std::string(query.id)=="q1"&&std::string(query.kind)=="perception");
+    command="1|event|at_least_once|9|100|5000|console|robomind-s3|device/query|test|id=q1;kind=reboot";
+    assert(terminal::decode(command.data(),command.size(),&message,&project,&nav,&query)==Kind::Invalid);
+    command="1|event|at_least_once|9|100|5000|console|robomind-s3|device/query|test|id=q1;kind=link;id=q2";
+    assert(terminal::decode(command.data(),command.size(),&message,&project,&nav,&query)==Kind::Invalid);
+    command="1|event|at_least_once|9|100|5000|other|robomind-s3|device/query|test|id=q1;kind=device";
+    assert(terminal::decode(command.data(),command.size(),&message,&project,&nav,&query)==Kind::Invalid);
+    const size_t response=terminal::encode_query_reply("id=q1;kind=device;version=1;up=100;heap=10000",ack,sizeof(ack),100);
+    assert(response>4&&std::string(ack+4,response-4).find("device/query_reply|terminal|id=q1")!=std::string::npos);
+    assert(!terminal::encode_query_reply("id=q1",ack,8,100));
     std::puts("PASS terminal protocol: UTF-8, escaping, bounds, malformed frames, fragmentation, coalescing, ACK framing");
 }
