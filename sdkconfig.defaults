@@ -82,3 +82,5 @@ CONFIG_ROBOMIND_BOARD_STATUS_TX_GPIO=43
 CONFIG_ROBOMIND_BOARD_STATUS_RX_GPIO=44
 # QVGA frames remain in PSRAM; smaller DMA chunks preserve internal heap.
 CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX=16384
+# XL9555 and the camera share the legacy I2C API; do not link both drivers.
+CONFIG_SCCB_HARDWARE_I2C_DRIVER_LEGACY=y

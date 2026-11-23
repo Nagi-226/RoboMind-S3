@@ -16,8 +16,15 @@
 #include "esp_log.h"
 #include "esp_lcd_panel_commands.h"
 #include "esp_timer.h"
+#include "esp_idf_version.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+
+// The board bus uses the legacy API. Catch incompatible camera settings at build
+// time instead of letting IDF abort on every boot before the display can start.
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0) && defined(CONFIG_SCCB_HARDWARE_I2C_DRIVER_NEW)
+#error "Select CONFIG_SCCB_HARDWARE_I2C_DRIVER_LEGACY for the RoboMind board I2C bus"
+#endif
 
 static const char* TAG = "display";
 
@@ -93,8 +100,12 @@ static bool CheckEsp(esp_err_t ret, const char* what) {
 }
 
 static esp_lcd_spi_bus_handle_t ToLcdSpiBusHandle(spi_host_device_t host) {
+#if ESP_IDF_VERSION_MAJOR >= 6
+    return static_cast<esp_lcd_spi_bus_handle_t>(host);
+#else
     // IDF 5.2's legacy esp_lcd SPI API stores the host enum in a void* handle.
     return reinterpret_cast<esp_lcd_spi_bus_handle_t>(static_cast<intptr_t>(host));
+#endif
 }
 
 static uint16_t Rgb565ToPanelEndian(uint16_t color) {
@@ -215,8 +226,8 @@ bool DisplayDriver::InitSpiBus() {
 
 bool DisplayDriver::InitLcdPanel() {
     esp_lcd_panel_io_spi_config_t io_config = {};
-    io_config.cs_gpio_num = CONFIG_ROBOMIND_DISPLAY_PIN_CS;
-    io_config.dc_gpio_num = CONFIG_ROBOMIND_DISPLAY_PIN_DC;
+    io_config.cs_gpio_num = static_cast<gpio_num_t>(CONFIG_ROBOMIND_DISPLAY_PIN_CS);
+    io_config.dc_gpio_num = static_cast<gpio_num_t>(CONFIG_ROBOMIND_DISPLAY_PIN_DC);
     io_config.spi_mode = 0;
     io_config.pclk_hz = kSpiClockHz;
     io_config.trans_queue_depth = 7;
@@ -229,7 +240,7 @@ bool DisplayDriver::InitLcdPanel() {
     if (ret != ESP_OK) { ESP_LOGE(TAG, "Panel IO: %s", esp_err_to_name(ret)); return false; }
 
     esp_lcd_panel_dev_config_t panel_config = {};
-    panel_config.reset_gpio_num = -1;  // via XL9555
+    panel_config.reset_gpio_num = GPIO_NUM_NC;  // via XL9555
     panel_config.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB;
     panel_config.data_endian = LCD_RGB_DATA_ENDIAN_BIG;
     panel_config.bits_per_pixel = 16;

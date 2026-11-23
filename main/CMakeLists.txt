@@ -6,6 +6,13 @@ configure_file(
     "${CMAKE_CURRENT_BINARY_DIR}/ppm_profile_generated.h"
     @ONLY)
 
+set(ROBOMIND_SDK_REQUIRES)
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    list(APPEND ROBOMIND_SDK_REQUIRES driver esp_driver_gpio esp_driver_i2c esp_driver_spi esp_driver_uart esp_driver_i2s esp_driver_sdmmc esp_driver_sdspi)
+else()
+    list(APPEND ROBOMIND_SDK_REQUIRES driver json)
+endif()
+
 idf_component_register(
     SRCS
         "main.cpp"
@@ -38,12 +45,11 @@ idf_component_register(
         esp_http_client
         esp_lcd
         lvgl
-        json
+        ${ROBOMIND_SDK_REQUIRES}
         ppm
         esp32-camera
         esp_partition
     PRIV_REQUIRES
-        driver
         esp_timer
         fatfs
         sdmmc

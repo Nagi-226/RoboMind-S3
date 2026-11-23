@@ -25,8 +25,8 @@
 static const char* TAG = "audio_io";
 
 namespace {
-constexpr i2s_port_t kRxPort = I2S_NUM_0;
-constexpr i2s_port_t kTxPort = I2S_NUM_1;
+constexpr auto kRxPort = I2S_NUM_0;
+constexpr auto kTxPort = I2S_NUM_1;
 constexpr size_t kCaptureBufferCount = 2;
 constexpr size_t kPlayChunkSamples = 512;
 constexpr uint32_t kCaptureTaskStack = 4096;

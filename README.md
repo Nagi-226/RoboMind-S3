@@ -4,7 +4,7 @@
 
 这是个人独立项目：在 MCU 上验证感知、互通、资源预算和运行状态的可行边界。当前板端交互以显示和收件箱为主。
 
-> 当前状态：2026-11-21。中文终端初版已应用到 COM3 实板，功能提交为 `7ad1629`。完整构建、烧录校验、中文下行和页面控制通过；触摸交互和屏幕光学目检仍待完成。
+> 当前状态：2026-11-23。中文五页终端和只读查询已应用到 COM3 实板；当前主分支支持 ESP-IDF 6.0.1，并由 PC / Console 提供文字 AI 状态问答。新 SDK 的适配与实板记录见 [升级说明](docs/esp-idf6-upgrade.md)；触摸和屏幕光学目检仍待完成。
 
 ## 当前能力
 
@@ -19,12 +19,16 @@
 | LCD 刷新 | 内部 5,120 字节 DMA 单缓冲，DMA 完成后释放 LVGL 刷新 |
 | 状态 UART | board_status 已编译 / 烧录并启动；UART1 TX43 / RX44，避开摄像头引脚 |
 | 触摸 | 当前读取仍为空实现，芯片 / 接线 / 校准尚待确认；页面从 PC 控制 |
-| AI 对话 | 历史 chat_ui / chat_engine 源码保留；当前正常启动使用项目终端 |
+| AI 状态问答 | PC / Console 调用外部模型，板端提供实时快照；历史 chat_ui / chat_engine 源码保留，当前启动使用项目终端 |
 | 其他模块 | 音频、TF 卡和旧本地命令保留历史实现；本轮未验收这些功能 |
 
 `no_target=1400` 是无目标时的运行记录，证明采集 / 上报继续工作，不能作为识别或疲劳算法准确度验收。ZAO_MINI 当前未实际接入，界面如实显示未接入。
 
 ## 实板与资源配置
+
+本机开发环境已升级为 **ESP-IDF 6.0.1**，完整构建、COM3 烧录和真实查询通过。`tools/idf-terminal.ps1` 默认使用新 SDK 和独立 `build_terminal_idf6/`，原 5.2.7 环境保留；适配、路径、构建和恢复说明见 [SDK 升级记录](docs/esp-idf6-upgrade.md)。
+
+在 LanChat 私聊专用板端账号可自然询问感知、链路和设备状态，由 Console 每轮查询实板并交给模型解释；群用 `/AI 问题`。完整回答留在 PC 聊天，板端没有运行聊天大模型。小智是设备固件和配套服务方案，自由对话通常调用服务端大模型；离线唤醒不等于离线聊天。语音与小智通用 AI 为后续，见[架构说明](https://github.com/Nagi-226/LanChat-Next/blob/master/docs/settings-roadmap.md)。
 
 本轮验证硬件为 ESP32-S3（双核 240MHz、16MB Flash、8MB Octal PSRAM），ST7789 LCD 横屏 **320×240**，OV5640 摄像头。
 
@@ -50,7 +54,7 @@ flowchart LR
 
 - **上行**：摄像头 → PPM → Console → LanChat 私聊 / 群告警。
 - **下行**：PC 文字消息 → LanChat 服务端 → Console → S3 收件箱 → 显示回执。
-- **页面操作**：LanChat 主窗口 **板端连接 → 板端页面**；无需另外打开 Console 窗口。
+- **页面操作**：登录 LanChat 后 **左下角齿轮 → 设置 → 板端连接 → 板端页面**；无需另外打开 Console 窗口。
 
 配套仓库：[RoboMind-Console](https://github.com/Nagi-226/RoboMind_Console)、[LanChat-Next](https://github.com/Nagi-226/LanChat-Next)、[Virtual-Vehicle-OS](https://github.com/Nagi-226/Virtual-Vehicle-OS)、[PPM](https://github.com/Nagi-226/PPM)。
 
@@ -76,10 +80,11 @@ PC 操作说明：[LanChat 板端面板](https://github.com/Nagi-226/LanChat-Nex
 
 ### 依赖
 
-- ESP-IDF 5.2.7 为本轮验证版本。
+- ESP-IDF 6.0.1 为当前版本，原 5.2.7 环境与构建保留。
 - PPM 仓库需要与本仓库放在同一级目录；组件与配置文件直接引用其源码。本轮使用 PPM `625fbf4`。
 - LVGL 8 与 esp32-camera 通过 [main/idf_component.yml](main/idf_component.yml) 声明。
 - 正文 / UI 生成字库已提交，不需要为普通构建重新下载或生成字体。
+- 相机 SCCB 使用 `CONFIG_SCCB_HARDWARE_I2C_DRIVER_LEGACY=y`，与当前 XL9555 / 相机总线匹配。5.4+ 的新默认驱动会产生启动冲突，defaults 和本机脚本已选择兼容项；不要关闭 SDK 冲突检查。
 
 ```text
 workspace/
@@ -92,10 +97,10 @@ workspace/
 激活 ESP-IDF 环境后，在 RoboMind-S3 目录执行：
 
 ```bash
-idf.py -B build_terminal set-target esp32s3
-idf.py -B build_terminal menuconfig
-idf.py -B build_terminal build
-idf.py -B build_terminal -p <serial-port> flash monitor
+idf.py -B build_terminal_idf6 set-target esp32s3
+idf.py -B build_terminal_idf6 menuconfig
+idf.py -B build_terminal_idf6 build
+idf.py -B build_terminal_idf6 -p <serial-port> flash monitor
 ```
 
 menuconfig 中配置本机 **2.4GHz Wi-Fi**、实际显示 / 摄像头引脚和 PC 地址。终端运行不需要 AI API Key。
@@ -118,7 +123,7 @@ menuconfig 中配置本机 **2.4GHz Wi-Fi**、实际显示 / 摄像头引脚和 
 .\tools\idf-terminal.ps1 -Action monitor -Port COM3
 ```
 
-脚本使用 `build_terminal/` 和本机 `D:\Espressif` 工具链路径；不同安装位置需要调整脚本或使用常规 ESP-IDF 环境。COM3 只代表本轮设备，其他机器使用实际端口。
+脚本默认使用 `build_terminal_idf6/` 与本机 EIM 登记的新 SDK / Python 路径，首次复制本地 sdkconfig，并固定兼容 I2C 选项。`-IdfVersion 5.2.7` 使用旧 `build_terminal/`；不同安装位置需要调整脚本 / EIM 登记或使用常规 ESP-IDF 环境。COM3 只代表本轮设备，其他机器使用实际端口。不要同时构建两个 SDK，以免组件锁文件冲突。
 
 ## 中文字库
 
@@ -132,7 +137,7 @@ py tools/generate_terminal_fonts.py --check
 
 ## 验收与后续
 
-### 本轮已验收（2026-11-21）
+### 中文终端历史验收（2026-11-21）
 
 - 完整 ESP-IDF 构建成功，固件 2,699,568 字节；COM3 烧录各段校验通过。
 - UTF-8 / 转义 / 尺寸 / 坏帧 / 拆包粘包 / ACK / 导航白名单的 host 检查通过。
@@ -145,7 +150,7 @@ py tools/generate_terminal_fonts.py --check
 ### 尚未完成
 
 - **异地 Tailscale 两机验收**：PC 本机安装 / 在线 / 虚拟地址接入已完成，S3 保持本地 2.4 GHz Wi-Fi → Console；第二台异地 PC 的连接与传输待验。
-- **后续评估外部大模型 API**：为板端交互提供自然语言理解和自由对话。建议 PC / Console 管理模型调用与凭据，S3 提供真实状态、展示摘要；若直接调用 API，先验证 TLS、内存、超时和凭据保护。历史 chat_engine 未在正常终端启动中启用。
+- **语音与小智通用 AI**：文字模型问答已由 PC / Console 实施，后续验证 ES8388 录放音、ASR / TTS、小智激活与协议 / MCP、OV5640 相机适配。历史 chat_engine 仍未在正常终端启动中启用。
 - 用户后续界面布局优化；当前初版已应用。
 - 触摸芯片 / 接线 / 校准及交互实现。
 - 物理屏幕字体观感、背光、颜色的照片 / 人眼目检。
@@ -155,7 +160,11 @@ py tools/generate_terminal_fonts.py --check
 
 **2026-11-22 查询验收**：协议 host test、完整构建与 COM3 同产物烧录通过；真实 LanChat 服务端 / Console / S3 验证四项私聊及一次群聊。TCP 栈扩为 6144 字节（新增运行期 2 KiB），实测查询余量 2352 字节；protocol/TCP 可写静态区仍为 24 字节。当前感知样本为未计算，通信通过不代表算法准确度通过。协议与边界：[查询协议](docs/status-query-protocol.md)。
 
-当前进度及下一步：[跨仓实施清单](https://github.com/Nagi-226/LanChat-Next/blob/master/docs/next-steps-20261122.md)。四项查询已实施，后续为 Tailscale 异地双机验收和外部模型评估。
+**2026-11-23 文字 AI**：Console 每轮查询三类实板快照后调用模型，真实三次回答验证了状态解释、追问、群路由与单次持久化；数据未计算 / 模块未接入如实保留。两种接口模拟器、原查询回归、Qt 14/14 和配置 / 导航验证通过。模型测试先使用原 SDK 实板；新 SDK 的独立运行与查询验收见 [SDK 升级记录](docs/esp-idf6-upgrade.md)。
+
+**2026-11-23 SDK 6.0.1 实板**：最终固件 2,724,832 字节，四段烧录校验通过；28 秒复位日志确认中文五页、相机、Wi-Fi 与 200 帧连续采集，无崩溃 / 内存错误。四项私聊加一次群聊的 5 条查询回复持久化且无重复，TCP 栈最小余量 3172 字节；首次升级的 I2C 驱动冲突已修复。
+
+当前进度及下一步：[跨仓实施清单](https://github.com/Nagi-226/LanChat-Next/blob/master/docs/next-steps-20261122.md)。后续为 Tailscale 异地双机、语音与小智通用 AI。
 
 ## 目录与历史
 
