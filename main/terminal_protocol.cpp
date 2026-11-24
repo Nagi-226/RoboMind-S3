@@ -72,12 +72,12 @@ bool valid_utf8(const char* text){
     return true;
 }
 bool valid_action(const char* action){
-    const char* actions[]={"home","inbox","ppm","link","device","detail","next","previous","read","scroll_down","scroll_up","lang_zh","lang_en"};
+    const char* actions[]={"home","inbox","ppm","link","device","detail","next","previous","read","scroll_down","scroll_up","lang_zh","lang_en","immersion","terminal","audio_test","stop_speech","volume_10","volume_20","volume_30","volume_40","volume_50"};
     for(const char* allowed:actions)if(!std::strcmp(action,allowed))return true;
     return false;
 }
 bool valid_query(const char* kind){return kind&&(!std::strcmp(kind,"perception")||!std::strcmp(kind,"link")||!std::strcmp(kind,"device"));}
-Kind decode(char* frame,size_t size,Message* message,ProjectState* project,Navigation* navigation,Query* query){
+Kind decode(char* frame,size_t size,Message* message,ProjectState* project,Navigation* navigation,Query* query,Assistant* assistant){
     if(!frame||!size||size>kFrameMax||std::memchr(frame,0,size))return Kind::Invalid;
     char* fields[11]{};size_t count=1;fields[0]=frame;
     char* write=frame;bool escaped=false;
@@ -95,6 +95,39 @@ Kind decode(char* frame,size_t size,Message* message,ProjectState* project,Navig
     if(std::strcmp(fields[1],"event")&&std::strcmp(fields[1],"control"))return Kind::Invalid;
     if(std::strcmp(fields[2],"best_effort")&&std::strcmp(fields[2],"at_least_once"))return Kind::Invalid;
     if(std::strcmp(fields[7],"robomind-s3"))return Kind::Invalid;
+    if(!std::strncmp(fields[8],"ui/assistant_",13)||!std::strncmp(fields[8],"ui/audio_",9)){
+        if(!assistant||std::strcmp(fields[6],"console"))return Kind::Invalid;
+        *assistant=Assistant{};
+        if(!value(fields[10],"id",assistant->id,sizeof(assistant->id))||!identifier(assistant->id))return Kind::Invalid;
+        if(!std::strcmp(fields[8],"ui/assistant_state")){
+            if(!value(fields[10],"state",assistant->kind,sizeof(assistant->kind))||
+               (std::strcmp(assistant->kind,"thinking")&&std::strcmp(assistant->kind,"idle")&&std::strcmp(assistant->kind,"error")))return Kind::Invalid;
+            if(!value(fields[10],"text",assistant->text,sizeof(assistant->text)))return Kind::Invalid;
+            return Kind::Assistant;
+        }
+        if(!std::strcmp(fields[8],"ui/audio_cancel")){std::strcpy(assistant->kind,"cancel");return Kind::Assistant;}
+        char numeric[24];uint64_t sequence=0;
+        if(!value(fields[10],"seq",numeric,sizeof(numeric))||!number(numeric,&sequence)||sequence>1000000)return Kind::Invalid;
+        assistant->sequence=static_cast<uint32_t>(sequence);
+        if(!std::strcmp(fields[8],"ui/audio_start")){
+            uint64_t bytes=0;
+            if(sequence>255||!value(fields[10],"bytes",numeric,sizeof(numeric))||!number(numeric,&bytes)||!bytes||bytes>1280000||bytes%2||
+               !value(fields[10],"text",assistant->text,sizeof(assistant->text))||!*assistant->text)return Kind::Invalid;
+            assistant->bytes=static_cast<uint32_t>(bytes);std::strcpy(assistant->kind,"start");return Kind::Assistant;
+        }
+        if(!std::strcmp(fields[8],"ui/audio_chunk")){
+            uint64_t segment=0;
+            if(!value(fields[10],"segment",numeric,sizeof(numeric))||!number(numeric,&segment)||segment>255)return Kind::Invalid;
+            assistant->segment=static_cast<uint32_t>(segment);
+            if(!value(fields[10],"data",assistant->data,sizeof(assistant->data)))return Kind::Invalid;
+            const size_t n=std::strlen(assistant->data);if(!n||n%4)return Kind::Invalid;
+            const size_t padding=assistant->data[n-1]=='='?(assistant->data[n-2]=='='?2:1):0;
+            const size_t decoded=n/4*3-padding;if(!decoded||decoded>768||decoded%2)return Kind::Invalid;
+            for(size_t i=0;i<n-padding;++i){const char c=assistant->data[i];if(!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='+'||c=='/'))return Kind::Invalid;}
+            std::strcpy(assistant->kind,"chunk");return Kind::Assistant;
+        }
+        return Kind::Invalid;
+    }
     if(!std::strcmp(fields[8],"device/query")){
         if(std::strcmp(fields[6],"console")||!query||
            !value(fields[10],"id",query->id,sizeof(query->id))||!identifier(query->id)||
@@ -126,11 +159,13 @@ size_t encode_ack(const char* id,const char* status,char* output,size_t capacity
     char payload[112];std::snprintf(payload,sizeof(payload),"id=%s;status=%s",id,status);
     return wrap(output,capacity,"ui/message_ack",payload,now);
 }
-size_t encode_capabilities(char* output,size_t capacity,uint32_t now){
-    return wrap(output,capacity,"ui/capabilities","version=1;pages=home,inbox,ppm,link,device;language=zh,en;text_max=384;navigation=1;query=1",now);
+size_t encode_capabilities(char* output,size_t capacity,uint32_t now,bool audio){
+    char payload[192];std::snprintf(payload,sizeof(payload),"version=1;pages=home,inbox,ppm,link,device;language=zh,en;text_max=384;navigation=1;query=1;immersion=1;pcm=%u",audio?16000:0);
+    return wrap(output,capacity,"ui/capabilities",payload,now);
 }
 size_t encode_query_reply(const char* payload,char* output,size_t capacity,uint32_t now){return wrap(output,capacity,"device/query_reply",payload,now);}
 size_t encode_view(const char* payload,char* output,size_t capacity,uint32_t now){return wrap(output,capacity,"ui/view_state",payload,now);}
+size_t encode_audio_status(const char* payload,char* output,size_t capacity,uint32_t now){return wrap(output,capacity,"ui/audio_status",payload,now);}
 bool FrameReader::feed(const uint8_t* data,size_t size,Callback callback,void* context){
     for(size_t i=0;i<size;++i){
         if(header_size_<4){header_=(header_<<8)|data[i];++header_size_;if(header_size_==4&&(header_==0||header_>kFrameMax))return false;}

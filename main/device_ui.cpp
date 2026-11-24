@@ -1,4 +1,5 @@
 #include "device_ui.h"
+#include "whale_display.h"
 #include "display_driver.h"
 #include "ppm_producer.h"
 #include "sdkconfig.h"
@@ -10,6 +11,7 @@
 #include "nvs.h"
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <new>
 
 extern "C" { LV_FONT_DECLARE(robomind_cjk_16); LV_FONT_DECLARE(robomind_ui_12); }
@@ -79,6 +81,7 @@ bool DeviceUI::Initialize(){
     popup_=Button(screen_,nullptr,6,143,308,44,[](lv_event_t*){auto* ui=GetInstance();ui->Open(1,ui->cache_->count?ui->cache_->messages[0].id:nullptr);},nullptr);
     lv_obj_set_style_bg_color(popup_,lv_color_hex(0x29372c),0);lv_obj_set_style_border_color(popup_,lv_color_hex(0x7e9962),0);
     popup_text_=lv_label_create(popup_);lv_obj_set_pos(popup_text_,8,3);lv_obj_set_size(popup_text_,290,38);lv_obj_set_style_text_font(popup_text_,&robomind_cjk_16,0);lv_obj_set_style_text_color(popup_text_,lv_color_hex(white),0);lv_label_set_long_mode(popup_text_,LV_LABEL_LONG_CLIP);lv_obj_add_flag(popup_,LV_OBJ_FLAG_HIDDEN);
+    whale_=new WhaleDisplay();if(!whale_->Initialize(screen_)){ESP_LOGE("terminal","whale initialization failed");delete whale_;whale_=nullptr;}
     timer_=lv_timer_create([](lv_timer_t*){GetInstance()->Tick();},100,nullptr);
     if(!timer_)return false;
     Tick();
@@ -126,6 +129,14 @@ void DeviceUI::ApplyNavigation(const terminal::Navigation& navigation){
     if(!std::strcmp(control_id_,navigation.id)){view_pending_=true;return;}
     std::snprintf(control_id_,sizeof(control_id_),"%s",navigation.id);
     const char* action=navigation.action;
+    if(whale_){
+        if(!std::strcmp(action,"immersion")){whale_->Enable(true);view_pending_=true;return;}
+        if(!std::strcmp(action,"terminal")){whale_->Enable(false);view_pending_=true;return;}
+        if(!std::strcmp(action,"audio_test")){whale_->Tone();view_pending_=true;return;}
+        if(!std::strcmp(action,"stop_speech")){whale_->Stop();view_pending_=true;return;}
+        if(!std::strncmp(action,"volume_",7)){whale_->Volume(static_cast<unsigned>(std::atoi(action+7)));view_pending_=true;return;}
+        whale_->Enable(false);
+    }
     const char* pages[]={"home","inbox","ppm","link","device"};
     for(unsigned i=0;i<5;++i)if(!std::strcmp(action,pages[i])){Open(i);return;}
     if(!std::strcmp(action,"detail")){if(cache_->count)Open(1,cache_->messages[0].id);}
@@ -168,6 +179,7 @@ void DeviceUI::Sanitize(const char* input,char* output,size_t capacity){
     output[used]=0;if(missing)ESP_LOGW("terminal","unsupported glyphs=%u (original message retained)",missing);
 }
 void DeviceUI::Tick(){
+    if(whale_)whale_->Tick();
     const uint32_t now=now_ms();wifi_ap_record_t ap{};const bool wifi=esp_wifi_sta_get_ap_info(&ap)==ESP_OK;
     const auto link=tcp_terminal_stats();lv_label_set_text_fmt(header_,"Wi-Fi%s  PC%s",wifi?"+":"-",link.connected?"+":"-");
     portENTER_CRITICAL(&ui_mux);cache_->count=state_->count;cache_->revision=state_->revision;cache_->lanchat=state_->lanchat;
@@ -265,15 +277,22 @@ void DeviceUI::BuildPage(){
     frame_pending_=visible_count_>0;view_pending_=true;
 }
 void DeviceUI::AfterFrame(){
+    if(whale_)whale_->AfterFrame();
     if(!frame_pending_&&!view_pending_)return;
     if(!DisplayDriver::GetInstance()->WaitForFrame())return;
     frame_pending_=false;view_pending_=false;portENTER_CRITICAL(&ui_mux);
-    for(unsigned k=0;k<visible_count_;++k)for(unsigned i=0;i<state_->count;++i){auto& m=state_->messages[i];if(!std::strcmp(visible_[k],m.id)&&!m.rendered){m.rendered=true;AckLocked(m.id,"rendered");std::snprintf(state_->completed[state_->completed_head++%32],64,"%s",m.id);}}
+    // The character layer covers the terminal; hidden inbox rows are not rendered receipts.
+    const unsigned visible=whale_&&whale_->Enabled()?0:visible_count_;
+    for(unsigned k=0;k<visible;++k)for(unsigned i=0;i<state_->count;++i){auto& m=state_->messages[i];if(!std::strcmp(visible_[k],m.id)&&!m.rendered){m.rendered=true;AckLocked(m.id,"rendered");std::snprintf(state_->completed[state_->completed_head++%32],64,"%s",m.id);}}
     unsigned unread=0;for(unsigned i=0;i<state_->count;++i)if(!state_->messages[i].read)++unread;
-    std::snprintf(state_->view,sizeof(state_->view),"page=%u;detail=%u;unread=%u;count=%u;language=%s;control=%s",page_index_,*selected_?1:0,unread,state_->count,english_?"en":"zh",control_id_);
+    std::snprintf(state_->view,sizeof(state_->view),"page=%u;detail=%u;unread=%u;count=%u;language=%s;control=%s;immersion=%u;volume=%u",page_index_,*selected_?1:0,unread,state_->count,english_?"en":"zh",control_id_,whale_&&whale_->Enabled()?1:0,whale_?whale_->Volume():20);
     state_->view_ready=true;portEXIT_CRITICAL(&ui_mux);
-    for(unsigned k=0;k<visible_count_;++k)ESP_LOGI("terminal","message rendered id=%s",visible_[k]);
+    for(unsigned k=0;k<visible;++k)ESP_LOGI("terminal","message rendered id=%s",visible_[k]);
 }
+void DeviceUI::ReceiveAssistant(const terminal::Assistant& message){if(whale_)whale_->Receive(message);}
+bool DeviceUI::TakeAudioStatus(char* payload,size_t capacity){return whale_&&whale_->TakeStatus(payload,capacity);}
+bool DeviceUI::AudioReady()const{return whale_&&whale_->AudioReady();}
+void DeviceUI::SetAssistantLink(bool connected){if(whale_)whale_->Link(connected);}
 void DeviceUI::Preview(const char* input,char* output,size_t capacity){
     Sanitize(input,output,capacity);
     for(char* p=output;*p;++p)if(*p=='\n'||*p=='\r'||*p=='\t')*p=' ';

@@ -1,10 +1,10 @@
 # RoboMind-S3
 
-**ESP32-S3 上的项目显示终端与 PPM 感知节点。** 当前固件使用 LVGL 五页界面，通过 VVOS 与 PC 双向通信，在小屏展示项目状态和 LanChat 下发的文字消息。
+**ESP32-S3 上的项目显示终端与 PPM 感知节点。** 当前固件提供 LVGL 五页终端与鲸鱼娘沉浸界面，通过 VVOS 与 PC 双向通信，显示项目状态、LanChat 消息和 AI 逐句字幕，并播放回答语音。
 
 这是个人独立项目：在 MCU 上验证感知、互通、资源预算和运行状态的可行边界。当前板端交互以显示和收件箱为主。
 
-> 当前状态：2026-11-23。中文五页终端和只读查询已应用到 COM3 实板；当前主分支支持 ESP-IDF 6.0.1，并由 PC / Console 提供文字 AI 状态问答。新 SDK 的适配与实板记录见 [升级说明](docs/esp-idf6-upgrade.md)；触摸和屏幕光学目检仍待完成。
+> 当前状态：2026-11-24。COM3 实板已应用鲸鱼娘启动展示、沉浸界面、逐句中文字幕与 ES8388 语音输出；用户确认听到声音、角色与中文正常，反馈的 RGB565 色彩失真已修正。继续使用 ESP-IDF 6.0.1、原五页终端与只读快照。鲸鱼娘初版源码随本轮主分支更新；触摸、精准口型和语音输入为后续。
 
 ## 当前能力
 
@@ -20,7 +20,9 @@
 | 状态 UART | board_status 已编译 / 烧录并启动；UART1 TX43 / RX44，避开摄像头引脚 |
 | 触摸 | 当前读取仍为空实现，芯片 / 接线 / 校准尚待确认；页面从 PC 控制 |
 | AI 状态问答 | PC / Console 调用外部模型，板端提供实时快照；历史 chat_ui / chat_engine 源码保留，当前启动使用项目终端 |
-| 其他模块 | 音频、TF 卡和旧本地命令保留历史实现；本轮未验收这些功能 |
+| 鲸鱼娘沉浸模式 | 启动展示、五种角色状态、轻微摆动和幅度驱动表情；PC 可切入 / 返回，字幕自动换句 |
+| 扬声器输出 | ES8388 / I2S，16kHz mono16 PCM，64 KiB PSRAM 缓存；短音、PC Windows 中文 / 本地 VITS 少女声线与停止 / 打断已实板验证 |
+| 其他模块 | TF 卡与旧 AudioIO / 本地命令仍为历史实现；麦克风未接入本轮语音链路 |
 
 `no_target=1400` 是无目标时的运行记录，证明采集 / 上报继续工作，不能作为识别或疲劳算法准确度验收。ZAO_MINI 当前未实际接入，界面如实显示未接入。
 
@@ -28,7 +30,7 @@
 
 本机开发环境已升级为 **ESP-IDF 6.0.1**，完整构建、COM3 烧录和真实查询通过。`tools/idf-terminal.ps1` 默认使用新 SDK 和独立 `build_terminal_idf6/`，原 5.2.7 环境保留；适配、路径、构建和恢复说明见 [SDK 升级记录](docs/esp-idf6-upgrade.md)。
 
-在 LanChat 私聊专用板端账号可自然询问感知、链路和设备状态，由 Console 每轮查询实板并交给模型解释；群用 `/AI 问题`。完整回答留在 PC 聊天，板端没有运行聊天大模型。小智是设备固件和配套服务方案，自由对话通常调用服务端大模型；离线唤醒不等于离线聊天。语音与小智通用 AI 为后续，见[架构说明](https://github.com/Nagi-226/LanChat-Next/blob/master/docs/settings-roadmap.md)。
+在 LanChat 私聊专用板端账号可自然询问感知、链路和设备状态，由 Console 每轮查询实板并交给模型解释；群用 `/AI 问题`。完整回答留在 PC，沉浸模式同步逐句字幕与语音。板端没有运行聊天大模型；小智服务协议与语音输入为后续，见[沉浸模式说明](https://github.com/Nagi-226/LanChat-Next/blob/master/docs/whale-immersion-plan.md)。
 
 本轮验证硬件为 ESP32-S3（双核 240MHz、16MB Flash、8MB Octal PSRAM），ST7789 LCD 横屏 **320×240**，OV5640 摄像头。
 
@@ -55,6 +57,7 @@ flowchart LR
 - **上行**：摄像头 → PPM → Console → LanChat 私聊 / 群告警。
 - **下行**：PC 文字消息 → LanChat 服务端 → Console → S3 收件箱 → 显示回执。
 - **页面操作**：登录 LanChat 后 **左下角齿轮 → 设置 → 板端连接 → 板端页面**；无需另外打开 Console 窗口。
+- **沉浸模式**：同一设置页的鲸鱼娘区可切入、返回、测试短音及停止；音量 10–50% 和模式保存在 NVS。图片资源生成在本机忽略目录，`LV_COLOR_16_SWAP` 必须与固件一致；无资源构建使用文字占位。
 
 配套仓库：[RoboMind-Console](https://github.com/Nagi-226/RoboMind_Console)、[LanChat-Next](https://github.com/Nagi-226/LanChat-Next)、[Virtual-Vehicle-OS](https://github.com/Nagi-226/Virtual-Vehicle-OS)、[PPM](https://github.com/Nagi-226/PPM)。
 

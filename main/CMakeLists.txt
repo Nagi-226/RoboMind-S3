@@ -24,6 +24,7 @@ idf_component_register(
         "display_driver.cpp"
         "chat_ui.cpp"
         "device_ui.cpp"
+        "whale_display.cpp"
         "terminal_protocol.cpp"
         "fonts/robomind_cjk_16.c"
         "fonts/robomind_ui_12.c"
@@ -49,6 +50,7 @@ idf_component_register(
         ppm
         esp32-camera
         esp_partition
+        mbedtls
     PRIV_REQUIRES
         esp_timer
         fatfs
@@ -58,3 +60,10 @@ idf_component_register(
 target_include_directories(${COMPONENT_LIB} PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/../../PPM/src/core"
     "${CMAKE_CURRENT_LIST_DIR}/../../PPM/src/backend")
+
+# User-selected art is generated locally; a fresh checkout uses a text placeholder.
+set(ROBOMIND_WHALE_ASSETS "${CMAKE_CURRENT_LIST_DIR}/../build/private-whale-assets")
+if(EXISTS "${ROBOMIND_WHALE_ASSETS}/whale_assets.h")
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${ROBOMIND_WHALE_ASSETS}")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE ROBOMIND_HAS_WHALE_ART=1)
+endif()

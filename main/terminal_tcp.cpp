@@ -24,7 +24,7 @@ namespace {
 portMUX_TYPE link_mux=portMUX_INITIALIZER_UNLOCKED;
 TerminalLinkStats stats;
 [[maybe_unused]] uint32_t now(){return static_cast<uint32_t>(esp_timer_get_time()/1000);}
-[[maybe_unused]] void connection(bool connected){portENTER_CRITICAL(&link_mux);stats.connected=connected;portEXIT_CRITICAL(&link_mux);if(!connected)DeviceUI::GetInstance()->SetProject(false);}
+[[maybe_unused]] void connection(bool connected){portENTER_CRITICAL(&link_mux);stats.connected=connected;portEXIT_CRITICAL(&link_mux);DeviceUI::GetInstance()->SetAssistantLink(connected);if(!connected)DeviceUI::GetInstance()->SetProject(false);}
 }
 TerminalLinkStats tcp_terminal_stats(){portENTER_CRITICAL(&link_mux);const auto value=stats;portEXIT_CRITICAL(&link_mux);return value;}
 
@@ -33,12 +33,13 @@ namespace {
 struct QuerySlot { terminal::Query request{}; bool pending=false; };
 void receive_frame(char* frame,size_t size,void* context){
     terminal::Message message{};terminal::ProjectState project{};terminal::Navigation navigation{};
-    terminal::Query query{};
-    const auto kind=terminal::decode(frame,size,&message,&project,&navigation,&query);
+    terminal::Query query{};terminal::Assistant assistant{};
+    const auto kind=terminal::decode(frame,size,&message,&project,&navigation,&query,&assistant);
     if(kind==terminal::Kind::Message)DeviceUI::GetInstance()->Receive(message);
     else if(kind==terminal::Kind::ProjectState)DeviceUI::GetInstance()->SetProject(project.lanchat);
     else if(kind==terminal::Kind::Navigation)DeviceUI::GetInstance()->Navigate(navigation);
     else if(kind==terminal::Kind::Query){auto* slot=static_cast<QuerySlot*>(context);if(!slot->pending){slot->request=query;slot->pending=true;}}
+    else if(kind==terminal::Kind::Assistant)DeviceUI::GetInstance()->ReceiveAssistant(assistant);
     else{ESP_LOGW("terminal_tcp","invalid display frame dropped");return;}
     portENTER_CRITICAL(&link_mux);++stats.rx;stats.last_rx_ms=now();portEXIT_CRITICAL(&link_mux);
 }
@@ -109,21 +110,23 @@ void run(void*){
         if(sock<0){vTaskDelay(pdMS_TO_TICKS(delays[backoff]));if(backoff<4)++backoff;continue;}
         connection(true);backoff=0;reader.reset();
         ESP_LOGI("terminal_tcp","connected %s:%d",CONFIG_ROBOMIND_TCP_CLIENT_HOST,CONFIG_ROBOMIND_TCP_CLIENT_PORT);
-        bool alive=true;size_t size=terminal::encode_capabilities(tx,512,now()),offset=0;
+        bool alive=true;size_t size=terminal::encode_capabilities(tx,512,now(),DeviceUI::GetInstance()->AudioReady()),offset=0;
         uint32_t last_generation=0;QuerySlot query;
         while(alive){
-            uint8_t input[256];
+            uint8_t input[1024];
             // Read first on every tick, even when PPM is disabled or produces no new frame.
-            const int count=recv(sock,input,sizeof(input),0);
+            int count=recv(sock,input,sizeof(input),0);
             if(count>0){if(!reader.feed(input,static_cast<size_t>(count),receive_frame,&query))alive=false;}
             else if(count==0)alive=false;
             else if(errno!=EWOULDBLOCK&&errno!=EAGAIN)alive=false;
+            for(unsigned drain=0;alive&&count>0&&drain<7;++drain){count=recv(sock,input,sizeof(input),0);if(count>0){if(!reader.feed(input,static_cast<size_t>(count),receive_frame,&query))alive=false;}else if(count==0||(errno!=EWOULDBLOCK&&errno!=EAGAIN))alive=false;}
             if(!alive)break;
             if(offset==size){
-                char id[64],status[16],view[192];size=0;offset=0;
+                char id[64],status[16],view[320];size=0;offset=0;
                 if(query.pending){size=query_reply(query.request,tx,512);ESP_LOGI("terminal_query","kind=%s bytes=%u stack_free=%u",query.request.kind,static_cast<unsigned>(size),static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)*sizeof(StackType_t)));query.pending=false;}
                 else if(DeviceUI::GetInstance()->TakeAck(id,sizeof(id),status,sizeof(status)))size=terminal::encode_ack(id,status,tx,512,now());
                 else if(DeviceUI::GetInstance()->TakeView(view,sizeof(view)))size=terminal::encode_view(view,tx,512,now());
+                else if(DeviceUI::GetInstance()->TakeAudioStatus(view,sizeof(view)))size=terminal::encode_audio_status(view,tx,512,now());
                 else{
                     ppm_producer_snapshot_t snapshot{};
                     if(ppm_producer_snapshot(&snapshot)&&snapshot.gen!=last_generation){
@@ -144,7 +147,7 @@ void run(void*){
 }
 }
 // Query formatting and Wi-Fi APIs share this stack; physical tests require >1 KiB margin.
-void tcp_client_start(){if(xTaskCreate(run,"terminal_tcp",6144,nullptr,3,nullptr)!=pdPASS)ESP_LOGE("terminal_tcp","task creation failed");}
+void tcp_client_start(){if(xTaskCreate(run,"terminal_tcp",8192,nullptr,3,nullptr)!=pdPASS)ESP_LOGE("terminal_tcp","task creation failed");}
 #else
 void tcp_client_start(){}
 #endif

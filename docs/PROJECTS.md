@@ -16,6 +16,14 @@
 
 ---
 
+## 2026-11-24 集成更新：LanChat 与鲸鱼娘
+
+LanChat-Next 是 PC 输入、完整聊天和项目操作入口；RoboMind-Console 继续后台获取真实状态和调用外部模型，并新增 Windows 中文 / 可选本机 VITS 少女语音及有界 PCM 桥。RoboMind-S3 新增启动角色、沉浸字幕和 ES8388 播放，同时保留五页终端、感知与原 VVOS 11 字段契约。
+
+PC 源码与本机版本 2026.11.24.2 与 COM3 实板已部署；用户官方 DeepSeek `deepseek-flash` 问答成功，用户确认音频、中文和修正后的角色颜色正常。三仓鲸鱼娘初版源码随本轮主分支更新；完整安装包仍为 2026.11.23.2。精准口型、语音输入、小智协议和其他项目通用状态适配继续待办。
+
+操作 / 协议 / 验证：`LanChat-Next/docs/whale-immersion-plan.md`（本轮修改已保存在工作区）；综合交接 `E:/Github Project/VehicleStack-HANDOFF.md` §3.18（本地仓库外文档）。VVOS / PPM 本轮无需协议或算法修改。
+
 ## 1. 四个仓库各自的定位
 
 | 仓库 | 路径 | 一句话定位 | 关键产物 |

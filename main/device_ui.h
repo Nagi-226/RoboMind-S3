@@ -4,6 +4,7 @@
 #include <cstdint>
 
 struct TerminalLinkStats { bool connected=false; uint32_t tx=0,rx=0,last_rx_ms=0; };
+class WhaleDisplay;
 TerminalLinkStats tcp_terminal_stats();
 
 class DeviceUI {
@@ -18,6 +19,10 @@ public:
     bool TakeAck(char* id,size_t id_size,char* status,size_t status_size);
     // Called by the one LVGL task, after its refresh pass.
     void AfterFrame();
+    void ReceiveAssistant(const terminal::Assistant& message);
+    bool TakeAudioStatus(char* payload,size_t capacity);
+    bool AudioReady() const;
+    void SetAssistantLink(bool connected);
 private:
     struct State;
     struct Cache;
@@ -33,6 +38,7 @@ private:
     void Sanitize(const char* input,char* output,size_t capacity);
     void Preview(const char* input,char* output,size_t capacity);
     State* state_=nullptr;
+    WhaleDisplay* whale_=nullptr;
     Cache* cache_=nullptr;
     lv_obj_t* screen_=nullptr;
     lv_obj_t* page_=nullptr;
