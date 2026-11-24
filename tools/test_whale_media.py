@@ -8,7 +8,8 @@ def main():
     args = p.parse_args(); report = {'result': 'RUNNING', 'checks': []}; incoming = []; buffer = bytearray(); seq = 0
     listener = socket.socket(); listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(('0.0.0.0', args.port)); listener.listen(1); listener.settimeout(50)
-    board, _ = listener.accept(); board.setblocking(False)
+    board, _ = listener.accept(); board.settimeout(5)
+    board.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
     def receive(timeout=.2):
         if select.select([board], [], [], timeout)[0]:

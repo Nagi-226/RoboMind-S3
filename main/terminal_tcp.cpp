@@ -87,6 +87,9 @@ size_t query_reply(const terminal::Query& query,char* tx,size_t capacity){
 }
 int connect_pc(){
     int sock=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);if(sock<0)return -1;
+    // PCM blocks and their free-space replies must not wait for Nagle / delayed ACK.
+    const int low_delay=1;
+    if(setsockopt(sock,IPPROTO_TCP,TCP_NODELAY,&low_delay,sizeof(low_delay))<0){close(sock);return -1;}
     if(fcntl(sock,F_SETFL,fcntl(sock,F_GETFL,0)|O_NONBLOCK)<0){close(sock);return -1;}
     sockaddr_in peer{};peer.sin_family=AF_INET;peer.sin_port=htons(CONFIG_ROBOMIND_TCP_CLIENT_PORT);
     if(inet_pton(AF_INET,CONFIG_ROBOMIND_TCP_CLIENT_HOST,&peer.sin_addr)!=1){close(sock);return -1;}
@@ -122,7 +125,7 @@ void run(void*){
             for(unsigned drain=0;alive&&count>0&&drain<7;++drain){count=recv(sock,input,sizeof(input),0);if(count>0){if(!reader.feed(input,static_cast<size_t>(count),receive_frame,&query))alive=false;}else if(count==0||(errno!=EWOULDBLOCK&&errno!=EAGAIN))alive=false;}
             if(!alive)break;
             if(offset==size){
-                char id[64],status[16],view[320];size=0;offset=0;
+                char id[64],status[16],view[384];size=0;offset=0;
                 if(query.pending){size=query_reply(query.request,tx,512);ESP_LOGI("terminal_query","kind=%s bytes=%u stack_free=%u",query.request.kind,static_cast<unsigned>(size),static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)*sizeof(StackType_t)));query.pending=false;}
                 else if(DeviceUI::GetInstance()->TakeAck(id,sizeof(id),status,sizeof(status)))size=terminal::encode_ack(id,status,tx,512,now());
                 else if(DeviceUI::GetInstance()->TakeView(view,sizeof(view)))size=terminal::encode_view(view,tx,512,now());
