@@ -20,6 +20,9 @@
 #ifdef ROBOMIND_HAS_WHALE_ART
 #include "whale_assets.h"
 #endif
+#ifdef ROBOMIND_HAS_DRAGON_ART
+#include "dragon_assets.h"
+#endif
 extern "C" { LV_FONT_DECLARE(robomind_cjk_16); }
 namespace {
 constexpr unsigned capacity=65536;
@@ -27,6 +30,14 @@ constexpr unsigned prebuffer=24576; // 768 ms of mono PCM, including after starv
 constexpr unsigned dma_frames=256,dma_descriptors=8;
 constexpr unsigned dma_drain_ms=dma_frames*dma_descriptors*1000/16000+20;
 constexpr unsigned fade_samples=160; // 10 ms, independent of the selected voice.
+struct Palette {
+    uint32_t background, edge, halo, halo_border, title, status, caption, caption_border, text;
+};
+constexpr Palette whale_palette{0x0d2034,0x0d2034,0x173d57,0x275b72,0xdbeef4,0x97cad3,0x132c43,0x2c5669,0xe0eef3};
+constexpr Palette dragon_palette{0xfdfcff,0xe1e1eb,0xffffff,0xc3b4df,0x30213f,0x493461,0xfffbff,0xb8aac9,0x302438};
+constexpr char dragon_title[]="GPT 白龙娘";
+constexpr char idle_text[]="可以在 LanChat 里问我。";
+constexpr char offline_text[]="连接已断开，等待 PC 重连。";
 struct DmaDiagnostics {
     portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
     bool active=false;
@@ -50,7 +61,7 @@ struct WhaleDisplay::State {
     i2s_chan_handle_t channel=nullptr;
     DmaDiagnostics dma;
     uint8_t* ring=nullptr;
-    bool enabled=false,audio=false,dirty=true,done=false,started=false,rendered=false,starved=false,active=false;
+    bool enabled=false,audio=false,dirty=true,done=false,started=false,rendered=false,starved=false,active=false,linked=false;
     unsigned used=0,read=0,write=0,total=0,received=0,played=0,next=0,segment=0,epoch=0,peak=0,volume=20,underruns=0;
     unsigned fade_in=0;
     uint32_t crc32=0;
@@ -86,24 +97,29 @@ bool WhaleDisplay::Initialize(lv_obj_t* parent){
     state_=new(memory)State;state_->mutex=xSemaphoreCreateMutex();
     state_->ring=static_cast<uint8_t*>(heap_caps_malloc(capacity,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
     if(!state_->mutex||!state_->ring){if(state_->mutex)vSemaphoreDelete(state_->mutex);heap_caps_free(state_->ring);heap_caps_free(state_);state_=nullptr;return false;}
-    nvs_handle_t prefs;if(nvs_open("terminal",NVS_READONLY,&prefs)==ESP_OK){uint8_t enabled=0,volume=20;nvs_get_u8(prefs,"whale",&enabled);nvs_get_u8(prefs,"whale_volume",&volume);state_->enabled=enabled;state_->volume=std::max(10u,std::min<unsigned>(50,volume));nvs_close(prefs);}
+    nvs_handle_t prefs;if(nvs_open("terminal",NVS_READONLY,&prefs)==ESP_OK){uint8_t enabled=0,volume=20,dragon=0;nvs_get_u8(prefs,"whale",&enabled);nvs_get_u8(prefs,"whale_volume",&volume);nvs_get_u8(prefs,"persona",&dragon);state_->enabled=enabled;state_->volume=std::max(10u,std::min<unsigned>(50,volume));persona_=dragon==1?Persona::Dragon:Persona::Whale;nvs_close(prefs);}
     state_->audio=Codec();
     if(state_->audio&&xTaskCreate(Playback,"whale_pcm",6144,this,4,nullptr)!=pdPASS)state_->audio=false;
     layer_=lv_obj_create(parent);lv_obj_set_pos(layer_,0,0);lv_obj_set_size(layer_,320,240);
     lv_obj_set_style_pad_all(layer_,0,0);lv_obj_set_style_border_width(layer_,0,0);lv_obj_set_style_radius(layer_,0,0);
-    lv_obj_set_style_bg_color(layer_,lv_color_hex(0x0d2034),0);lv_obj_clear_flag(layer_,LV_OBJ_FLAG_SCROLLABLE);
-    auto* halo=lv_obj_create(layer_);lv_obj_set_size(halo,205,170);lv_obj_set_pos(halo,57,21);lv_obj_set_style_radius(halo,LV_RADIUS_CIRCLE,0);
-    lv_obj_set_style_bg_color(halo,lv_color_hex(0x173d57),0);lv_obj_set_style_border_color(halo,lv_color_hex(0x275b72),0);lv_obj_clear_flag(halo,LV_OBJ_FLAG_SCROLLABLE);
-    auto* title=lv_label_create(layer_);lv_label_set_text(title,"鲸鱼娘");lv_obj_set_pos(title,10,5);lv_obj_set_style_text_font(title,&robomind_cjk_16,0);lv_obj_set_style_text_color(title,lv_color_hex(0xdbeef4),0);
+    lv_obj_clear_flag(layer_,LV_OBJ_FLAG_SCROLLABLE);
+    halo_=lv_obj_create(layer_);lv_obj_set_style_radius(halo_,LV_RADIUS_CIRCLE,0);
+    lv_obj_clear_flag(halo_,LV_OBJ_FLAG_SCROLLABLE);
+    constexpr int accent_pos[][2]={{57,61},{75,119},{256,75},{239,136}};
+    for(unsigned i=0;i<4;++i){
+        auto* accent=lv_obj_create(layer_);accents_[i]=accent;lv_obj_remove_style_all(accent);
+        lv_obj_clear_flag(accent,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(accent,10,10);lv_obj_set_pos(accent,accent_pos[i][0],accent_pos[i][1]);
+        lv_obj_set_style_bg_opa(accent,LV_OPA_COVER,0);lv_obj_set_style_bg_color(accent,lv_color_hex(i%2?0xd7cbe8:0xb2a0cc),0);
+        lv_obj_set_style_transform_angle(accent,450,0);
+    }
+    title_=lv_label_create(layer_);lv_obj_set_pos(title_,10,5);lv_obj_set_style_text_font(title_,&robomind_cjk_16,0);
     status_=lv_label_create(layer_);lv_obj_set_pos(status_,210,9);lv_obj_set_width(status_,104);lv_obj_set_style_text_font(status_,&lv_font_montserrat_12,0);lv_obj_set_style_text_color(status_,lv_color_hex(0x97cad3),0);
-#ifdef ROBOMIND_HAS_WHALE_ART
-    portrait_=lv_img_create(layer_);lv_img_set_src(portrait_,&whale_idle);
-#else
-    portrait_=lv_label_create(layer_);lv_label_set_text(portrait_,"DeepSeek");lv_obj_set_style_text_color(portrait_,lv_color_hex(0x63bddb),0);
-#endif
-    auto* bubble=lv_obj_create(layer_);lv_obj_set_pos(bubble,8,174);lv_obj_set_size(bubble,304,62);lv_obj_set_style_pad_all(bubble,5,0);lv_obj_set_style_radius(bubble,8,0);
-    lv_obj_set_style_bg_color(bubble,lv_color_hex(0x132c43),0);lv_obj_set_style_border_color(bubble,lv_color_hex(0x2c5669),0);lv_obj_clear_flag(bubble,LV_OBJ_FLAG_SCROLLABLE);
-    subtitle_=lv_label_create(bubble);lv_obj_set_width(subtitle_,292);lv_obj_set_style_text_font(subtitle_,&robomind_cjk_16,0);lv_obj_set_style_text_color(subtitle_,lv_color_hex(0xe0eef3),0);lv_label_set_long_mode(subtitle_,LV_LABEL_LONG_WRAP);
+    bubble_=lv_obj_create(layer_);lv_obj_set_pos(bubble_,8,174);lv_obj_set_size(bubble_,304,62);lv_obj_set_style_pad_all(bubble_,5,0);lv_obj_set_style_radius(bubble_,8,0);
+    lv_obj_clear_flag(bubble_,LV_OBJ_FLAG_SCROLLABLE);
+    subtitle_=lv_label_create(bubble_);lv_obj_set_width(subtitle_,292);lv_obj_set_style_text_font(subtitle_,&robomind_cjk_16,0);lv_label_set_long_mode(subtitle_,LV_LABEL_LONG_WRAP);
+    ApplyPalette();
+    if(persona_==Persona::Dragon){std::strcpy(state_->mode,"offline");std::strcpy(state_->text,offline_text);}
     state_->boot_until=clock_ms()+2200;Tick();
     ESP_LOGI("whale","initialized local_art=%d ring_psram=%u audio_ready=%d",bool(
 #ifdef ROBOMIND_HAS_WHALE_ART
@@ -115,18 +131,69 @@ bool WhaleDisplay::Initialize(lv_obj_t* parent){
 }
 bool WhaleDisplay::Enabled()const{return state_&&state_->enabled;}
 bool WhaleDisplay::AudioReady()const{return state_&&state_->audio;}
-void WhaleDisplay::Link(bool connected){if(!connected){Disconnect();return;}if(!state_)return;xSemaphoreTake(state_->mutex,portMAX_DELAY);if(!std::strcmp(state_->mode,"offline")){std::strcpy(state_->mode,"idle");std::strcpy(state_->text,"可以在 LanChat 里问我。");}xSemaphoreGive(state_->mutex);}
-void WhaleDisplay::Enable(bool enabled){
-    if(!state_||(state_->enabled==enabled&&!state_->boot_until)){return;}
-    if(!enabled)Stop();
-    xSemaphoreTake(state_->mutex,portMAX_DELAY);state_->enabled=enabled;state_->boot_until=0;state_->dirty=true;xSemaphoreGive(state_->mutex);
-    nvs_handle_t prefs;if(nvs_open("terminal",NVS_READWRITE,&prefs)==ESP_OK){nvs_set_u8(prefs,"whale",enabled);nvs_commit(prefs);nvs_close(prefs);}
-    ESP_LOGI("whale","mode=%s",enabled?"immersion":"terminal");Tick();
+void WhaleDisplay::Link(bool connected){if(!connected){Disconnect();return;}if(!state_)return;xSemaphoreTake(state_->mutex,portMAX_DELAY);state_->linked=true;if(!std::strcmp(state_->mode,"offline")){std::strcpy(state_->mode,"idle");std::strcpy(state_->text,idle_text);}xSemaphoreGive(state_->mutex);}
+void WhaleDisplay::Enable(bool enabled){SetMode(enabled,persona_);}
+void WhaleDisplay::Enter(Persona persona){SetMode(true,persona);}
+void WhaleDisplay::SetMode(bool enabled,Persona persona){
+    if(!state_||(state_->enabled==enabled&&persona_==persona&&!state_->boot_until))return;
+    const bool changed=persona_!=persona;
+    if(!enabled||changed)Stop();
+    xSemaphoreTake(state_->mutex,portMAX_DELAY);
+    state_->enabled=enabled;state_->boot_until=0;state_->dirty=true;
+    if(changed){
+        state_->id[0]=0;
+        std::strcpy(state_->mode,state_->linked?"idle":"offline");
+        std::strcpy(state_->text,state_->linked?idle_text:offline_text);
+    }
+    xSemaphoreGive(state_->mutex);
+    persona_=persona;
+    if(changed)ApplyPalette();
+    nvs_handle_t prefs;if(nvs_open("terminal",NVS_READWRITE,&prefs)==ESP_OK){nvs_set_u8(prefs,"whale",enabled);nvs_set_u8(prefs,"persona",persona_==Persona::Dragon);nvs_commit(prefs);nvs_close(prefs);}
+    ESP_LOGI("whale","mode=%s persona=%s",enabled?"immersion":"terminal",persona_==Persona::Dragon?"dragon":"whale");Tick();
+}
+void WhaleDisplay::ApplyPalette(){
+    const bool dragon=persona_==Persona::Dragon;
+    const auto& colors=dragon?dragon_palette:whale_palette;
+    lv_obj_set_style_bg_color(layer_,lv_color_hex(colors.background),0);
+    lv_obj_set_style_bg_grad_color(layer_,lv_color_hex(colors.edge),0);
+    lv_obj_set_style_bg_grad_dir(layer_,dragon?LV_GRAD_DIR_VER:LV_GRAD_DIR_NONE,0);
+    lv_obj_set_size(halo_,dragon?168:205,dragon?146:170);
+    lv_obj_set_pos(halo_,dragon?76:57,dragon?26:21);
+    lv_obj_set_style_radius(halo_,dragon?12:LV_RADIUS_CIRCLE,0);
+    lv_obj_set_style_bg_color(halo_,lv_color_hex(colors.halo),0);
+    lv_obj_set_style_border_color(halo_,lv_color_hex(colors.halo_border),0);
+    for(auto* accent:accents_){
+        if(dragon)lv_obj_clear_flag(accent,LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(accent,LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_label_set_text(title_,dragon?dragon_title:"鲸鱼娘");
+    lv_obj_set_style_text_color(title_,lv_color_hex(colors.title),0);
+    lv_obj_set_style_text_color(status_,lv_color_hex(colors.status),0);
+    lv_obj_set_y(status_,dragon?5:9);
+    lv_obj_set_style_text_font(status_,dragon?&robomind_cjk_16:&lv_font_montserrat_12,0);
+    lv_obj_set_style_text_align(status_,dragon?LV_TEXT_ALIGN_RIGHT:LV_TEXT_ALIGN_LEFT,0);
+    lv_obj_set_style_bg_color(bubble_,lv_color_hex(colors.caption),0);
+    lv_obj_set_style_border_color(bubble_,lv_color_hex(colors.caption_border),0);
+    lv_obj_set_style_text_color(subtitle_,lv_color_hex(colors.text),0);
+    image_active_=false;
+#ifdef ROBOMIND_HAS_WHALE_ART
+    image_active_=!dragon;
+#endif
+#ifdef ROBOMIND_HAS_DRAGON_ART
+    image_active_=image_active_||dragon;
+#endif
+    if(portrait_)lv_obj_del(portrait_);
+    portrait_=image_active_?lv_img_create(layer_):lv_label_create(layer_);
+    lv_obj_move_to_index(portrait_,5); // Halo and accent shapes behind the portrait; keep labels and caption in front.
+    if(!image_active_){
+        lv_label_set_text(portrait_,dragon?"WHITE DRAGON":"DeepSeek");
+        lv_obj_set_style_text_color(portrait_,lv_color_hex(dragon?colors.status:0x63bddb),0);
+    }
 }
 void WhaleDisplay::Volume(unsigned value){if(!state_)return;xSemaphoreTake(state_->mutex,portMAX_DELAY);state_->volume=std::max(10u,std::min(50u,value));xSemaphoreGive(state_->mutex);nvs_handle_t prefs;if(nvs_open("terminal",NVS_READWRITE,&prefs)==ESP_OK){nvs_set_u8(prefs,"whale_volume",state_->volume);nvs_commit(prefs);nvs_close(prefs);}}
 unsigned WhaleDisplay::Volume()const{return state_?state_->volume:20;}
 void WhaleDisplay::Stop(){if(!state_)return;xSemaphoreTake(state_->mutex,portMAX_DELAY);state_->dma.monitor(false);++state_->epoch;state_->used=state_->read=state_->write=state_->total=0;state_->peak=0;state_->active=false;state_->started=false;state_->done=true;state_->dirty=true;std::strcpy(state_->mode,"idle");xSemaphoreGive(state_->mutex);}
-void WhaleDisplay::Disconnect(){Stop();if(!state_)return;xSemaphoreTake(state_->mutex,portMAX_DELAY);std::strcpy(state_->mode,"offline");std::strcpy(state_->text,"连接已断开，等待 PC 重连。");state_->dirty=true;xSemaphoreGive(state_->mutex);}
+void WhaleDisplay::Disconnect(){Stop();if(!state_)return;xSemaphoreTake(state_->mutex,portMAX_DELAY);state_->linked=false;std::strcpy(state_->mode,"offline");std::strcpy(state_->text,offline_text);state_->dirty=true;xSemaphoreGive(state_->mutex);}
 void WhaleDisplay::Receive(const terminal::Assistant& message){
     if(!state_){return;}
     uint8_t decoded[768];size_t size=0;
@@ -219,11 +286,24 @@ void WhaleDisplay::Tick(){
     xSemaphoreTake(state_->mutex,portMAX_DELAY);boot=state_->boot_until&&static_cast<int32_t>(state_->boot_until-clock_ms())>0;shown=state_->enabled||boot;peak=state_->peak;std::strcpy(text,state_->text);std::strcpy(mode,state_->mode);if(shown&&presented_epoch_!=state_->epoch){presented_epoch_=state_->epoch;frame_pending_=true;}xSemaphoreGive(state_->mutex);
     if(!shown){lv_obj_add_flag(layer_,LV_OBJ_FLAG_HIDDEN);return;}lv_obj_clear_flag(layer_,LV_OBJ_FLAG_HIDDEN);
     ppm_producer_snapshot_t p{};const bool alert=ppm_producer_snapshot(&p)&&p.sem.drowsy_valid==PPM_SEM_VALID_OK&&p.sem.drowsy_level>=2;
-    lv_label_set_text(status_,alert?"ALERT":boot?"Starting":!std::strcmp(mode,"speaking")?"Speaking":!std::strcmp(mode,"thinking")?"Thinking":!std::strcmp(mode,"offline")?"Offline":!std::strcmp(mode,"error")?"Error":"Ready");
-    lv_label_set_text(subtitle_,boot?"冬装小肥鱼 / 正在启动":text);
+    const bool dragon=persona_==Persona::Dragon;
+    const bool thinking=!std::strcmp(mode,"thinking");
+    const bool disconnected=!std::strcmp(mode,"offline"),error=!std::strcmp(mode,"error");
+    const bool speaking=!std::strcmp(mode,"speaking");
+    lv_label_set_text(status_,dragon?
+        (alert?"疲劳告警":boot?"正在启动":speaking?"播报中":thinking?"思考中":disconnected?"已离线":error?"出错":"就绪"):
+        (alert?"ALERT":boot?"Starting":speaking?"Speaking":thinking?"Thinking":disconnected?"Offline":error?"Error":"Ready"));
+    lv_label_set_text(subtitle_,boot?(dragon?"GPT 白龙娘 / 正在启动":"冬装小肥鱼 / 正在启动"):text);
+    const bool offline=disconnected||error;
 #ifdef ROBOMIND_HAS_WHALE_ART
-    const lv_img_dsc_t* image=boot?&whale_boot:!std::strcmp(mode,"thinking")?&whale_thinking:!std::strcmp(mode,"offline")||!std::strcmp(mode,"error")?&whale_offline:peak>180?&whale_speaking:&whale_idle;
-    lv_img_set_src(portrait_,image);
+    if(!dragon)lv_img_set_src(portrait_,boot?&whale_boot:thinking?&whale_thinking:offline?&whale_offline:peak>180?&whale_speaking:&whale_idle);
 #endif
-    const int sway=static_cast<int>(std::sin(clock_ms()/900.0)*2);lv_obj_align(portrait_,LV_ALIGN_TOP_MID,sway,boot?24:30+sway);
+#ifdef ROBOMIND_HAS_DRAGON_ART
+    if(dragon)lv_img_set_src(portrait_,boot?&dragon_boot:thinking?&dragon_thinking:offline?&dragon_offline:peak>180?&dragon_speaking:&dragon_idle);
+#endif
+#if !defined(ROBOMIND_HAS_WHALE_ART) && !defined(ROBOMIND_HAS_DRAGON_ART)
+    (void)thinking;(void)offline;(void)peak;
+#endif
+    const int sway=static_cast<int>(std::sin(clock_ms()/900.0)*2);
+    lv_obj_align(portrait_,LV_ALIGN_TOP_MID,sway,image_active_?(dragon?30+sway:boot?24:30+sway):92);
 }

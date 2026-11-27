@@ -31,7 +31,7 @@ size_t encode_query_reply(const char* payload,char* output,size_t capacity,uint3
 bool valid_action(const char* action);
 bool valid_utf8(const char* text);
 size_t encode_ack(const char* id,const char* status,char* output,size_t capacity,uint32_t now);
-size_t encode_capabilities(char* output,size_t capacity,uint32_t now,bool audio=true);
+size_t encode_capabilities(char* output,size_t capacity,uint32_t now,bool audio=true,bool dragon=false);
 size_t encode_view(const char* payload,char* output,size_t capacity,uint32_t now);
 size_t encode_audio_status(const char* payload,char* output,size_t capacity,uint32_t now);
 

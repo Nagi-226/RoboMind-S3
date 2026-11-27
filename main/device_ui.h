@@ -22,6 +22,7 @@ public:
     void ReceiveAssistant(const terminal::Assistant& message);
     bool TakeAudioStatus(char* payload,size_t capacity);
     bool AudioReady() const;
+    bool DragonReady() const;
     void SetAssistantLink(bool connected);
 private:
     struct State;

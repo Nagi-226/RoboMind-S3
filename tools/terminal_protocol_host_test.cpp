@@ -39,6 +39,11 @@ int main(){
     std::string command="1|event|at_least_once|8|1700000000000|5000|console|robomind-s3|ui/navigation|test|id=nav1;action=device";
     assert(terminal::decode(command.data(),command.size(),&message,&project,&nav)==Kind::Navigation);
     assert(std::string(nav.id)=="nav1"&&std::string(nav.action)=="device");
+    command="1|event|at_least_once|8|1700000000000|5000|console|robomind-s3|ui/navigation|test|id=nav2;action=immersion_dragon";
+    assert(terminal::decode(command.data(),command.size(),&message,&project,&nav)==Kind::Navigation);
+    assert(std::string(nav.action)=="immersion_dragon");
+    const size_t capabilities=terminal::encode_capabilities(ack,sizeof(ack),100,true,true);
+    assert(capabilities>4&&std::string(ack+4,capabilities-4).find(";pcm=16000;dragon=1")!=std::string::npos);
     command="1|event|at_least_once|8|1700000000000|5000|console|robomind-s3|ui/navigation|test|id=nav1;action=reboot";
     assert(terminal::decode(command.data(),command.size(),&message,&project,&nav)==Kind::Invalid);
     terminal::Query query{};

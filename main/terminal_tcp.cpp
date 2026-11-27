@@ -113,7 +113,7 @@ void run(void*){
         if(sock<0){vTaskDelay(pdMS_TO_TICKS(delays[backoff]));if(backoff<4)++backoff;continue;}
         connection(true);backoff=0;reader.reset();
         ESP_LOGI("terminal_tcp","connected %s:%d",CONFIG_ROBOMIND_TCP_CLIENT_HOST,CONFIG_ROBOMIND_TCP_CLIENT_PORT);
-        bool alive=true;size_t size=terminal::encode_capabilities(tx,512,now(),DeviceUI::GetInstance()->AudioReady()),offset=0;
+        bool alive=true;size_t size=terminal::encode_capabilities(tx,512,now(),DeviceUI::GetInstance()->AudioReady(),DeviceUI::GetInstance()->DragonReady()),offset=0;
         uint32_t last_generation=0;QuerySlot query;
         while(alive){
             uint8_t input[1024];
