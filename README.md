@@ -32,6 +32,8 @@
 
 在 LanChat 私聊 `RoboMind-S3_DS` 或 `RoboMind-S3_GPT` 可自然询问感知、链路和设备状态，由 Console 查询实板并交给模型解释。完整回答留在原私聊；双账号同时登录时，发送消息会按账号切换板端角色。现有配置群仍可用 `/AI 问题` 向主账号提问。板端只提供实时快照、界面与声音；设定、操作和复现见[白龙娘显示说明](docs/gpt-dragon-display.md)。
 
+配有讨论群的新版 Console 支持 `/讨论 问题`：本固件先显示并播报群主提问，再按 DS → GPT → DS 切换角色和播放字幕语音。已使用现有双角色固件实板验收，无需为该功能重新刷写。启用方法见 [Console 三人测试群](https://github.com/Nagi-226/RoboMind_Console/blob/master/docs/ai-status-chat.md#三人测试群)。
+
 本轮验证硬件为 ESP32-S3（双核 240MHz、16MB Flash、8MB Octal PSRAM），ST7789 LCD 横屏 **320×240**，OV5640 摄像头。
 
 播放中爆音 / 断续的定位、缓冲修改与固定音源结果见[音质优化记录](docs/audio-quality-20261124.md)。完整 PCM 与诊断不能作为听音验收。

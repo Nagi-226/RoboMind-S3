@@ -6,7 +6,9 @@
 
 在 **板端连接 → AI 状态问答** 分别配置 DeepSeek 和 GPT 的模型接口。白龙娘使用本地 VITS 的优菈风格音色，鲸鱼娘使用派蒙风格音色。选择 Windows 语音，或白龙娘音色未安装时，使用 Windows 中文 TTS。
 
-新版固件在 `ui/capabilities` 中声明 `dragon=1`；旧固件的白龙娘按钮禁用。Console 使用 `immersion` / `immersion_dragon` 请求切换，板端通过 `ui/view` 的 `persona=whale` / `dragon` 报告当前角色。字幕与 PCM 继续走既有媒体协议。
+新版固件在 `ui/capabilities` 中声明 `dragon=1`；旧固件的白龙娘按钮禁用。Console 使用 `immersion` / `immersion_dragon` 请求切换，板端通过 `ui/view_state` 的 `persona=whale` / `dragon` 报告当前角色。字幕与 PCM 继续走既有媒体协议。
+
+Console 的[三人群讨论](https://github.com/Nagi-226/RoboMind_Console/blob/master/docs/ai-status-chat.md#三人测试群)也使用这套切换和播放能力：先由鲸鱼娘代读问题，随后播报鲸鱼娘、白龙娘、鲸鱼娘的三条回复。2026-11-28 实板确认 4 次发言、9 段字幕全部显示且音频全部播完，用户确认验收合格。
 
 ## 立绘与标签
 
