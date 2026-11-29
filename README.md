@@ -1,10 +1,10 @@
 # RoboMind-S3
 
-**ESP32-S3 上的项目显示终端与 PPM 感知节点。** 当前固件提供 LVGL 五页终端与鲸鱼娘、GPT 白龙娘两套沉浸界面，通过 VVOS 与 PC 双向通信，显示项目状态、LanChat 消息和 AI 逐句字幕，并播放回答语音。
+**ESP32-S3 上的项目显示终端与 PPM 感知节点。** 当前固件提供 LVGL 五页终端与鲸鱼娘、GPT 白龙娘、Claude 大小姐三套沉浸界面，通过 VVOS 与 PC 双向通信，显示项目状态、LanChat 消息和 AI 逐句字幕，并播放回答语音。
 
 这是个人独立项目：在 MCU 上验证感知、互通、资源预算和运行状态的可行边界。当前板端交互以显示和收件箱为主。
 
-> 当前状态：2026-11-27。COM3 实板已部署双角色固件：DS 私聊切换鲸鱼娘，GPT 私聊切换白龙娘，逐句中文字幕与 ES8388 语音继续共用原媒体协议。两个账号分别经 Console 查询同一块板的实时状态。使用 ESP-IDF 6.0.1；触摸、精准口型和语音输入为后续。
+> 当前状态：2026-11-29。实板已部署三角色固件，Claude 铜橙界面的左上角显示「Claude 大小姐」。三位角色各自私聊并共享实时状态。四人群的提问和三条回复共 13 段字幕和语音通过实板验收。SD 挂载默认关闭。
 
 ## 当前能力
 
@@ -20,7 +20,7 @@
 | 状态 UART | board_status 已编译 / 烧录并启动；UART1 TX43 / RX44，避开摄像头引脚 |
 | 触摸 | 当前读取仍为空实现，芯片 / 接线 / 校准尚待确认；页面从 PC 控制 |
 | AI 状态问答 | PC / Console 调用外部模型，板端提供实时快照；历史 chat_ui / chat_engine 源码保留，当前启动使用项目终端 |
-| 双角色沉浸模式 | 鲸鱼娘深蓝、白龙娘银白；各自启动图与表情、逐句字幕；双账号私聊自动切换，也可从 PC 手动切换 |
+| 三角色沉浸模式 | 鲸鱼娘深蓝、白龙娘银白、Claude 大小姐铜橙；各自启动图与表情、逐句字幕；按私聊账号自动切换，也可从 PC 手动切换 |
 | 扬声器输出 | ES8388 / I2S，16kHz mono16 PCM，64 KiB PSRAM 缓存；768ms 预缓冲 / 128ms DMA、首尾渐变和逐段诊断已应用实板，固定音源及 300ms 停顿测试无欠载；用户确认音效合格 |
 | 其他模块 | TF 卡与旧 AudioIO / 本地命令仍为历史实现；麦克风未接入本轮语音链路 |
 
@@ -30,9 +30,9 @@
 
 本机开发环境已升级为 **ESP-IDF 6.0.1**，完整构建、COM3 烧录和真实查询通过。`tools/idf-terminal.ps1` 默认使用新 SDK 和独立 `build_terminal_idf6/`，原 5.2.7 环境保留；适配、路径、构建和恢复说明见 [SDK 升级记录](docs/esp-idf6-upgrade.md)。
 
-在 LanChat 私聊 `RoboMind-S3_DS` 或 `RoboMind-S3_GPT` 可自然询问感知、链路和设备状态，由 Console 查询实板并交给模型解释。完整回答留在原私聊；双账号同时登录时，发送消息会按账号切换板端角色。现有配置群仍可用 `/AI 问题` 向主账号提问。板端只提供实时快照、界面与声音；设定、操作和复现见[白龙娘显示说明](docs/gpt-dragon-display.md)。
+在 LanChat 私聊 `RoboMind-S3_DS`、`RoboMind-S3_GPT` 或 `RoboMind-S3_Claude` 可自然询问感知、链路和设备状态，由 Console 查询实板并交给模型解释。完整回答留在原私聊；各角色账号登录时，发送消息会按账号切换板端角色。现有配置群仍可用 `/AI 问题` 向主账号提问。板端只提供实时快照、界面与声音；设定、操作和复现见[白龙娘显示说明](docs/gpt-dragon-display.md)和 [Claude 娘显示说明](docs/claude-display.md)。
 
-配有讨论群的新版 Console 支持 `/讨论 问题`：本固件先显示并播报群主提问，再按 DS → GPT → DS 切换角色和播放字幕语音。已使用现有双角色固件实板验收，无需为该功能重新刷写。启用方法见 [Console 三人测试群](https://github.com/Nagi-226/RoboMind_Console/blob/master/docs/ai-status-chat.md#三人测试群)。
+配有讨论群的新版 Console 支持 `/讨论 问题`：板端先由鲸鱼娘代读群主提问，再按 DS → GPT → Claude 播放四人群的三条回复。三人群仍按 DS → GPT → DS 播放。配置和兼容要求见 [Console 四人讨论](https://github.com/Nagi-226/RoboMind_Console/blob/master/docs/ai-status-chat.md#claude-私聊与四人讨论)。
 
 本轮验证硬件为 ESP32-S3（双核 240MHz、16MB Flash、8MB Octal PSRAM），ST7789 LCD 横屏 **320×240**，OV5640 摄像头。
 
@@ -41,7 +41,7 @@
 - **Wi-Fi 仅支持 2.4GHz**。本机 5GHz 与板端 2.4GHz 在同一路由器局域网已验证互通。
 - 摄像头先于 Wi-Fi 初始化；摄像头 DMA 配置上限 16KiB，实际缓冲 15,360 字节。
 - 专用状态 UART1 默认 TX43 / RX44 / 115200。GPIO17 / 18 保留给摄像头 D6 / D7。
-- COM3 为本轮 USB Serial/JTAG 烧录和日志口，独立于外接 UART 状态口。
+- 本轮用 CH340（COM5）仅刷应用分区，USB Serial/JTAG（COM3）用于采集启动日志。外接 UART1 状态口独立。端口编号随机器变化，刷写前须核对设备及生效配置。
 
 首次终端烧录出现 LCD / 摄像头 DMA 内存不足与 UART 引脚冲突，已修复后重新烧录和验收。旧单向上报阶段的堆 / 最大连续块数据属于历史基线，不作为当前终端的资源余量。
 
@@ -61,7 +61,7 @@ flowchart LR
 - **上行**：摄像头 → PPM → Console → LanChat 私聊 / 群告警。
 - **下行**：PC 文字消息 → LanChat 服务端 → Console → S3 收件箱 → 显示回执。
 - **页面操作**：登录 LanChat 后 **左下角齿轮 → 设置 → 板端连接 → 板端页面**；无需另外打开 Console 窗口。
-- **沉浸模式**：同一设置页的「板端角色 · 沉浸模式」可手动选角色、返回五页终端、测试短音及停止。角色、模式和 10–50% 音量保存在 NVS。立绘在本机生成，`LV_COLOR_16_SWAP` 必须与固件一致；无资源构建仍可切换主题，使用文字占位。
+- **沉浸模式**：同一设置页的「板端角色 · 沉浸模式」可手动选角色、返回五页终端、测试短音及停止。角色、模式和 10–50% 音量保存在 NVS。立绘在本机生成，`LV_COLOR_16_SWAP` 必须与固件一致；未提供某个角色的私有立绘时，客户端会禁用对应主题的切换入口。
 
 配套仓库：[RoboMind-Console](https://github.com/Nagi-226/RoboMind_Console)、[LanChat-Next](https://github.com/Nagi-226/LanChat-Next)、[Virtual-Vehicle-OS](https://github.com/Nagi-226/Virtual-Vehicle-OS)、[PPM](https://github.com/Nagi-226/PPM)。
 

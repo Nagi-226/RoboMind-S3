@@ -23,6 +23,7 @@ public:
     bool TakeAudioStatus(char* payload,size_t capacity);
     bool AudioReady() const;
     bool DragonReady() const;
+    bool ClaudeReady() const;
     void SetAssistantLink(bool connected);
 private:
     struct State;

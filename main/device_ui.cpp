@@ -134,6 +134,7 @@ void DeviceUI::ApplyNavigation(const terminal::Navigation& navigation){
             whale_->Enter(!std::strcmp(action,"immersion_dragon")?WhaleDisplay::Persona::Dragon:WhaleDisplay::Persona::Whale);
             view_pending_=true;return;
         }
+        if(!std::strcmp(action,"immersion_claude")){whale_->Enter(WhaleDisplay::Persona::Claude);view_pending_=true;return;}
         if(!std::strcmp(action,"terminal")){whale_->Enable(false);view_pending_=true;return;}
         if(!std::strcmp(action,"audio_test")){whale_->Tone();view_pending_=true;return;}
         if(!std::strcmp(action,"stop_speech")){whale_->Stop();view_pending_=true;return;}
@@ -288,7 +289,7 @@ void DeviceUI::AfterFrame(){
     const unsigned visible=whale_&&whale_->Enabled()?0:visible_count_;
     for(unsigned k=0;k<visible;++k)for(unsigned i=0;i<state_->count;++i){auto& m=state_->messages[i];if(!std::strcmp(visible_[k],m.id)&&!m.rendered){m.rendered=true;AckLocked(m.id,"rendered");std::snprintf(state_->completed[state_->completed_head++%32],64,"%s",m.id);}}
     unsigned unread=0;for(unsigned i=0;i<state_->count;++i)if(!state_->messages[i].read)++unread;
-    std::snprintf(state_->view,sizeof(state_->view),"page=%u;detail=%u;unread=%u;count=%u;language=%s;control=%s;immersion=%u;volume=%u;persona=%s",page_index_,*selected_?1:0,unread,state_->count,english_?"en":"zh",control_id_,whale_&&whale_->Enabled()?1:0,whale_?whale_->Volume():20,whale_&&whale_->Character()==WhaleDisplay::Persona::Dragon?"dragon":"whale");
+    std::snprintf(state_->view,sizeof(state_->view),"page=%u;detail=%u;unread=%u;count=%u;language=%s;control=%s;immersion=%u;volume=%u;persona=%s",page_index_,*selected_?1:0,unread,state_->count,english_?"en":"zh",control_id_,whale_&&whale_->Enabled()?1:0,whale_?whale_->Volume():20,whale_?whale_->CharacterId():"whale");
     state_->view_ready=true;portEXIT_CRITICAL(&ui_mux);
     for(unsigned k=0;k<visible;++k)ESP_LOGI("terminal","message rendered id=%s",visible_[k]);
 }
@@ -296,6 +297,7 @@ void DeviceUI::ReceiveAssistant(const terminal::Assistant& message){if(whale_)wh
 bool DeviceUI::TakeAudioStatus(char* payload,size_t capacity){return whale_&&whale_->TakeStatus(payload,capacity);}
 bool DeviceUI::AudioReady()const{return whale_&&whale_->AudioReady();}
 bool DeviceUI::DragonReady()const{return whale_&&whale_->DragonReady();}
+bool DeviceUI::ClaudeReady()const{return whale_&&whale_->ClaudeReady();}
 void DeviceUI::SetAssistantLink(bool connected){if(whale_)whale_->Link(connected);}
 void DeviceUI::Preview(const char* input,char* output,size_t capacity){
     Sanitize(input,output,capacity);

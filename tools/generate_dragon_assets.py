@@ -29,18 +29,18 @@ STATES = {
 }
 
 
-def load_portraits(folder):
+def load_portraits(folder, *, sheet_name=SHEET, hashes=SHA256, states=STATES):
     paths = {key: folder / name for key, name in NAMES.items()}
     for key, path in paths.items():
-        if hashlib.sha256(path.read_bytes()).hexdigest() != SHA256[key]:
-            raise ValueError(f'Sheet 02 source differs from {COMMIT}: {path}')
+        if hashlib.sha256(path.read_bytes()).hexdigest() != hashes[key]:
+            raise ValueError(f'{sheet_name} source differs from {COMMIT}: {path}')
     index = json.loads(paths['index'].read_text(encoding='utf-8-sig'))
-    if index['character'] != SHEET:
-        raise ValueError(f'Expected {SHEET}')
+    if index['character'] != sheet_name:
+        raise ValueError(f'Expected {sheet_name}')
     sections = {section['group']: section for section in index['sections']}
     labels = {asset['id']: asset['label'] for asset in index['assets']}
     portraits, metadata = {}, {}
-    for state, (key, asset_id, status, _) in STATES.items():
+    for state, (key, asset_id, status, _) in states.items():
         group = GROUPS[key]
         cells = [item for item in index['placements'] if item['group'] == group]
         item = next(item for item in cells if item['id'] == asset_id)
@@ -61,18 +61,18 @@ def load_portraits(folder):
     return portraits, metadata
 
 
-def write_header(portraits, output):
+def write_header(portraits, output, *, prefix="dragon", title="Sheet 02", docs="gpt-dragon-display.md"):
     parts = [
-        f'// Local Sheet 02 artwork at {COMMIT}; see docs/gpt-dragon-display.md.\n#pragma once\n#include "lvgl.h"\n',
+        f'// Local {title} artwork at {COMMIT}; see docs/{docs}.\n#pragma once\n#include "lvgl.h"\n',
         '#if LV_COLOR_DEPTH != 16 || LV_COLOR_16_SWAP != 1\n'
-        '#error "GPT dragon assets expect ST7789 RGB565 wire byte order"\n#endif\n',
+        '#error "Local portrait assets expect ST7789 RGB565 wire byte order"\n#endif\n',
     ]
     for name, picture in portraits.items():
         pixels = bytearray()
         for r, g, b, a in picture.getdata():
             rgb = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
             pixels.extend((rgb >> 8, rgb & 255, a))
-        symbol = f'dragon_{name}'
+        symbol = f'{prefix}_{name}'
         parts.append(f'static const unsigned char {symbol}_pixels[] = {{\n')
         parts.extend(','.join(map(str, pixels[i:i + 60])) + ',\n' for i in range(0, len(pixels), 60))
         parts.append(
@@ -84,26 +84,29 @@ def write_header(portraits, output):
     output.write_text(''.join(parts), encoding='utf-8')
 
 
-def preview(portraits, destination, font_path):
+def preview(portraits, destination, font_path, *, states=STATES, claude=False):
     font = ImageFont.truetype(font_path, 16)
     strip = Image.new('RGB', (320 * 3 + 32, 240 * 2 + 24), '#c6c2d0')
     destination.mkdir(parents=True, exist_ok=True)
+    start, end = ((155, 67, 31), (92, 36, 20)) if claude else ((253, 252, 255), (225, 225, 235))
+    halo, rim, flecks = ('#e49a59', '#e8aa6a', ('#d88845', '#ffd39d')) if claude else ('#ffffff', '#c3b4df', ('#b2a0cc', '#d7cbe8'))
+    panel, border, ink = ('#ffefd6', '#d69351', '#502114') if claude else ('#fffbff', '#b8aac9', '#302438')
     for i, (name, portrait) in enumerate(portraits.items()):
-        _, _, status, caption = STATES[name]
+        _, _, status, caption = states[name]
         frame = Image.new('RGBA', (320, 240))
         draw = ImageDraw.Draw(frame)
         for y in range(240):
-            rgb = tuple(round(a + (b - a) * y / 239) for a, b in zip((253, 252, 255), (225, 225, 235)))
+            rgb = tuple(round(a + (b - a) * y / 239) for a, b in zip(start, end))
             draw.line((0, y, 319, y), fill=rgb)
-        draw.rounded_rectangle((76, 26, 243, 171), radius=12, fill='#ffffff', outline='#c3b4df', width=2)
+        draw.rounded_rectangle((76, 26, 243, 171), radius=12, fill=halo, outline=rim, width=2)
         for n, (x, y) in enumerate(((57, 61), (75, 119), (256, 75), (239, 136))):
             draw.polygon(((x + 5, y - 2), (x + 12, y + 5), (x + 5, y + 12), (x - 2, y + 5)),
-                         fill='#d7cbe8' if n % 2 else '#b2a0cc')
+                         fill=flecks[n % 2])
         frame.alpha_composite(portrait, ((320 - portrait.width) // 2, 30))
-        draw.text((10, 5), 'GPT 白龙娘', font=font, fill='#30213f', anchor='lt')
-        draw.text((313, 5), status, font=font, fill='#493461', anchor='rt')
-        draw.rounded_rectangle((8, 174, 311, 235), radius=8, fill='#fffbff', outline='#b8aac9', width=2)
-        draw.multiline_text((15, 181), caption, spacing=3, font=font, fill='#302438')
+        draw.text((10, 5), 'Claude 大小姐' if claude else 'GPT 白龙娘', font=font, fill='#fff4df' if claude else '#30213f', anchor='lt')
+        draw.text((313, 5), status, font=font, fill='#ffe2ab' if claude else '#493461', anchor='rt')
+        draw.rounded_rectangle((8, 174, 311, 235), radius=8, fill=panel, outline=border, width=2)
+        draw.multiline_text((15, 181), caption, spacing=3, font=font, fill=ink)
         frame.convert('RGB').save(destination / (name + '.png'))
         strip.paste(frame, (8 + i % 3 * 328, 8 + i // 3 * 248))
     strip.save(destination / 'states.png')
