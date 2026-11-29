@@ -24,6 +24,7 @@ public:
     bool AudioReady() const;
     bool DragonReady() const;
     bool ClaudeReady() const;
+    bool NagiReady() const;
     void SetAssistantLink(bool connected);
 private:
     struct State;

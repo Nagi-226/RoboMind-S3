@@ -5,7 +5,7 @@
 // Owned by DeviceUI. All LVGL calls stay on its task; PCM is consumed separately.
 class WhaleDisplay {
 public:
-    enum class Persona : uint8_t { Whale, Dragon, Claude };
+    enum class Persona : uint8_t { Whale, Dragon, Claude, Nagi };
     WhaleDisplay();
     bool Initialize(lv_obj_t* parent);
     void Tick();
@@ -15,6 +15,7 @@ public:
     Persona Character() const { return persona_; }
     bool DragonReady() const { return layer_ != nullptr; }
     bool ClaudeReady() const;
+    bool NagiReady() const;
     const char* CharacterId() const;
     bool AudioReady() const;
     void Link(bool connected);
@@ -40,7 +41,8 @@ private:
     Persona persona_=Persona::Whale;
     bool image_active_=false;
     unsigned presented_epoch_=0;
-    bool frame_pending_=false;
+    uint32_t last_portrait_update_=0;
+    bool frame_pending_=false,caption_only_=false;
     static void Playback(void* context);
     bool Codec();
     void ApplyPalette();

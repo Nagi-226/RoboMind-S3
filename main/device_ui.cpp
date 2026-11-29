@@ -135,6 +135,7 @@ void DeviceUI::ApplyNavigation(const terminal::Navigation& navigation){
             view_pending_=true;return;
         }
         if(!std::strcmp(action,"immersion_claude")){whale_->Enter(WhaleDisplay::Persona::Claude);view_pending_=true;return;}
+        if(!std::strcmp(action,"immersion_nagi")){whale_->Enter(WhaleDisplay::Persona::Nagi);view_pending_=true;return;}
         if(!std::strcmp(action,"terminal")){whale_->Enable(false);view_pending_=true;return;}
         if(!std::strcmp(action,"audio_test")){whale_->Tone();view_pending_=true;return;}
         if(!std::strcmp(action,"stop_speech")){whale_->Stop();view_pending_=true;return;}
@@ -183,7 +184,6 @@ void DeviceUI::Sanitize(const char* input,char* output,size_t capacity){
     output[used]=0;if(missing)ESP_LOGW("terminal","unsupported glyphs=%u (original message retained)",missing);
 }
 void DeviceUI::Tick(){
-    if(whale_)whale_->Tick();
     const uint32_t now=now_ms();wifi_ap_record_t ap{};const bool wifi=esp_wifi_sta_get_ap_info(&ap)==ESP_OK;
     const auto link=tcp_terminal_stats();lv_label_set_text_fmt(header_,"Wi-Fi%s  PC%s",wifi?"+":"-",link.connected?"+":"-");
     portENTER_CRITICAL(&ui_mux);cache_->count=state_->count;cache_->revision=state_->revision;cache_->lanchat=state_->lanchat;
@@ -281,7 +281,7 @@ void DeviceUI::BuildPage(){
     frame_pending_=visible_count_>0;view_pending_=true;
 }
 void DeviceUI::AfterFrame(){
-    if(whale_)whale_->AfterFrame();
+    if(whale_){whale_->Tick();whale_->AfterFrame();}
     if(!frame_pending_&&!view_pending_)return;
     if(!DisplayDriver::GetInstance()->WaitForFrame())return;
     frame_pending_=false;view_pending_=false;portENTER_CRITICAL(&ui_mux);
@@ -298,6 +298,7 @@ bool DeviceUI::TakeAudioStatus(char* payload,size_t capacity){return whale_&&wha
 bool DeviceUI::AudioReady()const{return whale_&&whale_->AudioReady();}
 bool DeviceUI::DragonReady()const{return whale_&&whale_->DragonReady();}
 bool DeviceUI::ClaudeReady()const{return whale_&&whale_->ClaudeReady();}
+bool DeviceUI::NagiReady()const{return whale_&&whale_->NagiReady();}
 void DeviceUI::SetAssistantLink(bool connected){if(whale_)whale_->Link(connected);}
 void DeviceUI::Preview(const char* input,char* output,size_t capacity){
     Sanitize(input,output,capacity);

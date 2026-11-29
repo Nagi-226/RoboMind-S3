@@ -45,6 +45,9 @@ int main(){
     const size_t capabilities=terminal::encode_capabilities(ack,sizeof(ack),100,true,true,true);
     assert(capabilities>4&&std::string(ack+4,capabilities-4).find(";claude=1")!=std::string::npos);
     assert(capabilities>4&&std::string(ack+4,capabilities-4).find(";pcm=16000;dragon=1")!=std::string::npos);
+    assert(std::string(ack+4,capabilities-4).find(";nagi=0;audio_queue=1")!=std::string::npos);
+    const size_t no_audio=terminal::encode_capabilities(ack,sizeof(ack),100,false,true,true,true);
+    assert(no_audio>4&&std::string(ack+4,no_audio-4).find(";nagi=1;audio_queue=0")!=std::string::npos);
     command="1|event|at_least_once|8|1700000000000|5000|console|robomind-s3|ui/navigation|test|id=nav1;action=reboot";
     assert(terminal::decode(command.data(),command.size(),&message,&project,&nav)==Kind::Invalid);
     terminal::Query query{};
@@ -70,6 +73,10 @@ int main(){
     assert(media("ui/assistant_state","id=answer1;state=reboot;text=")==Kind::Invalid);
     assert(media("ui/audio_start",u8"id=answer1;seq=0;bytes=14400;text=中文字幕")==Kind::Assistant);
     assert(std::string(assistant.text)==u8"中文字幕"&&assistant.bytes==14400);
+    assert(media("ui/audio_queue",u8"id=answer1;seq=1;bytes=26080;text=下一页")==Kind::Assistant);
+    assert(std::string(assistant.kind)=="queue"&&assistant.sequence==1&&assistant.bytes==26080&&std::string(assistant.text)==u8"下一页");
+    assert(media("ui/audio_queue","id=answer1;seq=1;bytes=3;text=test")==Kind::Invalid);
+    assert(media("ui/audio_queue","id=answer1;seq=1;bytes=26080;text=test","other")==Kind::Invalid);
     for(const std::string bytes:{"0","3","1280002","18446744073709551616"})
         assert(media("ui/audio_start","id=answer1;seq=0;bytes="+bytes+";text=test")==Kind::Invalid);
     assert(media("ui/audio_start","id=answer1;seq=256;bytes=2;text=test")==Kind::Invalid);

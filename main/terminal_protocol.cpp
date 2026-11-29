@@ -72,7 +72,7 @@ bool valid_utf8(const char* text){
     return true;
 }
 bool valid_action(const char* action){
-    const char* actions[]={"home","inbox","ppm","link","device","detail","next","previous","read","scroll_down","scroll_up","lang_zh","lang_en","immersion","immersion_dragon","immersion_claude","terminal","audio_test","stop_speech","volume_10","volume_20","volume_30","volume_40","volume_50"};
+    const char* actions[]={"home","inbox","ppm","link","device","detail","next","previous","read","scroll_down","scroll_up","lang_zh","lang_en","immersion","immersion_dragon","immersion_claude","immersion_nagi","terminal","audio_test","stop_speech","volume_10","volume_20","volume_30","volume_40","volume_50"};
     for(const char* allowed:actions)if(!std::strcmp(action,allowed))return true;
     return false;
 }
@@ -109,11 +109,12 @@ Kind decode(char* frame,size_t size,Message* message,ProjectState* project,Navig
         char numeric[24];uint64_t sequence=0;
         if(!value(fields[10],"seq",numeric,sizeof(numeric))||!number(numeric,&sequence)||sequence>1000000)return Kind::Invalid;
         assistant->sequence=static_cast<uint32_t>(sequence);
-        if(!std::strcmp(fields[8],"ui/audio_start")){
+        const bool queue=!std::strcmp(fields[8],"ui/audio_queue");
+        if(queue||!std::strcmp(fields[8],"ui/audio_start")){
             uint64_t bytes=0;
             if(sequence>255||!value(fields[10],"bytes",numeric,sizeof(numeric))||!number(numeric,&bytes)||!bytes||bytes>1280000||bytes%2||
                !value(fields[10],"text",assistant->text,sizeof(assistant->text))||!*assistant->text)return Kind::Invalid;
-            assistant->bytes=static_cast<uint32_t>(bytes);std::strcpy(assistant->kind,"start");return Kind::Assistant;
+            assistant->bytes=static_cast<uint32_t>(bytes);std::strcpy(assistant->kind,queue?"queue":"start");return Kind::Assistant;
         }
         if(!std::strcmp(fields[8],"ui/audio_chunk")){
             uint64_t segment=0;
@@ -159,8 +160,8 @@ size_t encode_ack(const char* id,const char* status,char* output,size_t capacity
     char payload[112];std::snprintf(payload,sizeof(payload),"id=%s;status=%s",id,status);
     return wrap(output,capacity,"ui/message_ack",payload,now);
 }
-size_t encode_capabilities(char* output,size_t capacity,uint32_t now,bool audio,bool dragon,bool claude){
-    char payload[192];std::snprintf(payload,sizeof(payload),"version=1;pages=home,inbox,ppm,link,device;language=zh,en;text_max=384;navigation=1;query=1;immersion=1;pcm=%u;dragon=%u;claude=%u",audio?16000:0,dragon?1:0,claude?1:0);
+size_t encode_capabilities(char* output,size_t capacity,uint32_t now,bool audio,bool dragon,bool claude,bool nagi){
+    char payload[192];std::snprintf(payload,sizeof(payload),"version=1;pages=home,inbox,ppm,link,device;language=zh,en;text_max=384;navigation=1;query=1;immersion=1;pcm=%u;dragon=%u;claude=%u;nagi=%u;audio_queue=%u",audio?16000:0,dragon?1:0,claude?1:0,nagi?1:0,audio?1:0);
     return wrap(output,capacity,"ui/capabilities",payload,now);
 }
 size_t encode_query_reply(const char* payload,char* output,size_t capacity,uint32_t now){return wrap(output,capacity,"device/query_reply",payload,now);}

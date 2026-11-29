@@ -22,7 +22,7 @@ public:
 
     bool Initialize();
     void RunLvglLoop();
-    bool WaitForFrame();
+    bool WaitForFrame(lv_obj_t* region=nullptr);
     lv_disp_t* GetDisplay() const { return display_; }
     void SetBacklight(uint8_t percent);
 

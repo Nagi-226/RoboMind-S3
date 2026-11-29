@@ -439,9 +439,9 @@ void DisplayDriver::SetBacklight(uint8_t percent) {
     }
 }
 
-bool DisplayDriver::WaitForFrame() {
+bool DisplayDriver::WaitForFrame(lv_obj_t* region) {
     flush_failed_ = false;
-    lv_obj_invalidate(lv_scr_act());
+    lv_obj_invalidate(region ? region : lv_scr_act());
     lv_refr_now(display_);
     const TickType_t start = xTaskGetTickCount();
     while (display_->driver->draw_buf->flushing) {
