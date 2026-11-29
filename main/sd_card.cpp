@@ -20,9 +20,44 @@
 static const char* TAG = "sd_card";
 
 namespace {
+#if CONFIG_ROBOMIND_SD_MOUNT_ENABLED
 constexpr int kSdModeSpi = 0;
 constexpr size_t kMaxOpenFiles = 5;
 constexpr size_t kAllocationUnitSize = 16 * 1024;
+
+// Separate SPI hosts can still reassign each other's GPIO matrix outputs.
+constexpr bool IsDisplayOrTouchPin(int pin) {
+    return pin == CONFIG_ROBOMIND_DISPLAY_PIN_MOSI || pin == CONFIG_ROBOMIND_DISPLAY_PIN_MISO ||
+           pin == CONFIG_ROBOMIND_DISPLAY_PIN_CLK || pin == CONFIG_ROBOMIND_DISPLAY_PIN_CS ||
+           pin == CONFIG_ROBOMIND_DISPLAY_PIN_DC || pin == CONFIG_ROBOMIND_DISPLAY_PIN_RST ||
+           pin == CONFIG_ROBOMIND_DISPLAY_PIN_BL
+#if CONFIG_ROBOMIND_TOUCH_ENABLE && CONFIG_ROBOMIND_TOUCH_XPT2046
+           || pin == CONFIG_ROBOMIND_TOUCH_PIN_CS || pin == CONFIG_ROBOMIND_TOUCH_PIN_IRQ
+#endif
+           ;
+}
+
+constexpr int kSdCs = CONFIG_ROBOMIND_SD_PIN_CS;
+constexpr int kSdMosi = CONFIG_ROBOMIND_SD_PIN_MOSI;
+constexpr int kSdMiso = CONFIG_ROBOMIND_SD_PIN_MISO;
+constexpr int kSdClk = CONFIG_ROBOMIND_SD_PIN_CLK;
+constexpr int kSdHost = CONFIG_ROBOMIND_SD_SPI_HOST;
+static_assert(CONFIG_ROBOMIND_SD_MODE == kSdModeSpi, "SDMMC wiring is not configured for this board");
+static_assert(kSdHost != CONFIG_ROBOMIND_DISPLAY_SPI_HOST, "SD SPI host conflicts with LCD SPI host");
+#if CONFIG_ROBOMIND_TOUCH_ENABLE && CONFIG_ROBOMIND_TOUCH_XPT2046
+static_assert(kSdHost != CONFIG_ROBOMIND_TOUCH_SPI_HOST, "SD SPI host conflicts with touch SPI host");
+#endif
+static_assert(GPIO_IS_VALID_OUTPUT_GPIO(kSdCs) && GPIO_IS_VALID_OUTPUT_GPIO(kSdMosi) &&
+              GPIO_IS_VALID_GPIO(kSdMiso) && GPIO_IS_VALID_OUTPUT_GPIO(kSdClk),
+              "SD mount requires four configured GPIOs valid for their directions");
+static_assert(kSdCs != kSdMosi && kSdCs != kSdMiso && kSdCs != kSdClk &&
+              kSdMosi != kSdMiso && kSdMosi != kSdClk && kSdMiso != kSdClk,
+              "SD mount requires four distinct GPIOs");
+static_assert(kSdMosi != CONFIG_ROBOMIND_DISPLAY_PIN_MOSI, "SD MOSI conflicts with LCD MOSI");
+static_assert(!IsDisplayOrTouchPin(kSdCs) && !IsDisplayOrTouchPin(kSdMosi) &&
+              !IsDisplayOrTouchPin(kSdMiso) && !IsDisplayOrTouchPin(kSdClk),
+              "SD GPIO conflicts with LCD or touch");
+#endif
 
 sdmmc_card_t* s_card = nullptr;
 sdmmc_host_t s_host = {};
@@ -39,6 +74,9 @@ SdCard::~SdCard() {
 }
 
 bool SdCard::Mount() {
+#if !CONFIG_ROBOMIND_SD_MOUNT_ENABLED
+    return false;
+#else
     if (mounted_) {
         return true;
     }
@@ -52,6 +90,7 @@ bool SdCard::Mount() {
     if (CONFIG_ROBOMIND_SD_MODE == kSdModeSpi) {
         ESP_LOGI(TAG, "Mounting SD card in SPI mode at %s", mount_point_.c_str());
         s_host = SDSPI_HOST_DEFAULT();
+        s_host.slot = kSdHost;
 
         spi_bus_config_t bus_cfg = {};
         bus_cfg.mosi_io_num = CONFIG_ROBOMIND_SD_PIN_MOSI;
@@ -101,6 +140,7 @@ bool SdCard::Mount() {
     sdmmc_card_print_info(stdout, s_card);
     ESP_LOGI(TAG, "SD mounted: %s", mount_point_.c_str());
     return true;
+#endif
 }
 
 void SdCard::Unmount() {

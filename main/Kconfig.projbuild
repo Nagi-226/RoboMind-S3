@@ -334,6 +334,14 @@ menu "RoboMind S3 Configuration"
     endmenu
 
     menu "SD Card (TF Card)"
+        config ROBOMIND_SD_MOUNT_ENABLED
+            bool "Allow mounting the SD card"
+            default n
+            help
+                Leave disabled until the board's TF interface and GPIO wiring
+                are verified. Enabling this allows callers to mount the card;
+                it does not mount a card automatically at startup.
+
         config ROBOMIND_SD_MODE
             int "SD Card Interface Mode (0=SPI, 1=SDMMC)"
             default 0
@@ -341,32 +349,41 @@ menu "RoboMind S3 Configuration"
             help
                 SPI mode uses 4 pins (CS/MOSI/MISO/CLK).
                 SDMMC mode uses 6 pins (CLK/CMD/D0/D1/D2/D3).
+                SDMMC mounting is blocked until its wiring is configured.
+
+        config ROBOMIND_SD_SPI_HOST
+            int "SD SPI host (1=SPI2, 2=SPI3)"
+            default 2
+            range 1 2
+            help
+                The SD driver initializes its own SPI bus. Do not select a
+                host already used by the display or SPI touch controller.
 
         config ROBOMIND_SD_PIN_CS
             int "SD Card CS Pin (SPI mode)"
-            default 21
-            range 0 48
+            default -1
+            range -1 48
             help
                 SD card chip select pin for SPI mode.
 
         config ROBOMIND_SD_PIN_MOSI
             int "SD Card MOSI Pin (SPI mode)"
-            default 11
-            range 0 48
+            default -1
+            range -1 48
             help
                 SD card MOSI pin for SPI mode.
 
         config ROBOMIND_SD_PIN_MISO
             int "SD Card MISO Pin (SPI mode)"
-            default 13
-            range 0 48
+            default -1
+            range -1 48
             help
                 SD card MISO pin for SPI mode.
 
         config ROBOMIND_SD_PIN_CLK
             int "SD Card CLK Pin (SPI mode)"
-            default 12
-            range 0 48
+            default -1
+            range -1 48
             help
                 SD card clock pin for SPI mode.
     endmenu
